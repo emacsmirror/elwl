@@ -1,0 +1,332 @@
+#+TITLE: elwl — Design for an elisp Wayland client
+#+DATE: 2026-11-03
+#+STARTUP: overview
+#+OPTIONS: toc:2 num:nil ^:{}
+
+* 1. Relationship to the process-send-message module
+
+=elwl= is a separate repository.  It depends on the
+=unix-domain-process= dynamic module, which lives in its own repository
+(=process-send-message=).  The module owns the Unix socket and fd transport;
+=elwl= owns Wayland protocol semantics.  The only module API =elwl= may use is
+the public one:
+
+- =make-unix-domain-process=, =unix-domain-process-send=,
+  =unix-domain-process-accept=, =unix-domain-process-close=,
+  =unix-domain-process-open-file=, fd handles.
+
+A wayland client proof of concept lives in process-send-message under =examples/ewx/=
+and remains a reference and test vector.  It is not part of =elwl=.  This file
+is the canonical design.
+
+* 2. Goals and non-goals
+
+** Goals
+
+- A robust, testable Wayland client library for Emacs Lisp.
+- Explicit connection and object ownership; multiple connections.
+- Protocol XML compiled into a data model, with correct wire encoding for all
+  argument types, including fd and array.
+- Generated or checked request/event APIs with version awareness.
+- Proper lifecycle: =delete_id=, destructors, =global_remove=, buffer release,
+  frame callbacks.
+- Usable primitives first (display, registry, compositor, surface, shm,
+  xdg-shell), then input/output/data-device modules.
+- Tests that do not require a human looking at a screen: fixture server,
+  golden wire vectors, headless compositor.
+
+** Non-goals (initially)
+
+- A complete Wayland compositor.
+- Every protocol extension.
+- A high-level UI toolkit.
+- Replacing Emacs's display engine.
+
+* 3. What to harvest from ewc
+
+Keep these ideas, but move them into a clean layer:
+
+- XML parsing with =dom=/=libxml= and generation of bindat pack/unpack
+  functions.
+- The wire header and message framing, including the receive buffer and fd
+  FIFO.
+- The protocol descriptor concepts: interface, version, events, requests.
+- The fd/array/fixed/string handling worked out for the prototype:
+  - Wayland fd arguments are *zero-width on the wire*; use bindat =unit=.
+  - =array= is a uint32 length followed by bytes and 4-byte padding.
+  - =fixed= is signed 24.8.
+  - Message length must be derived from =bindat-idx= after the length proc,
+    not from its return value.
+- Golden wire vectors from a native libwayland client.
+- The live xdg-shm demo as an acceptance test.
+
+Do not keep:
+
+- Global =ewc--connection= / =ewc--objects=.
+- The =ewc-listener= =setcdr= setf trick and the =ewc-listener-global=
+  duplication.
+- Verbose requests with untyped alists.
+- ewx-specific helpers (=ewc-new-surface=, layer-shell wrapper).
+- =ewc-read-protocol= returning code forms instead of data.
+- Little-endian hardcoding.
+- The dash dependency and duplicate definitions.
+
+* 4. Repository layout
+
+#+begin_example
+elwl/
+  elwl-protocol.el      ; XML -> data model, wire codecs
+  elwl-wire.el          ; header, message framing, fd queue
+  elwl-connection.el    ; display, object table, id allocator, dispatch
+  elwl-object.el        ; typed object, listeners, lifecycle
+  elwl-registry.el      ; globals and bind helpers
+  elwl-shm.el           ; pool/buffer helpers (temp file first, memfd later)
+  protocols/               ; generated protocol modules or vendored XML
+    wayland-core.el
+    xdg-shell.el
+    layer-shell.el
+  test/
+    fixtures/
+    elwl-protocol-test.el
+    elwl-connection-test.el
+    elwl-shm-test.el
+  maak.scm
+  README.org
+#+end_example
+
+The client should =require 'unix-domain-process= and document how to install or
+load the native module.  In development, =UDP_MODULE= plus a local =load-path=
+is enough.
+
+* 5. Architecture
+
+** 5.1 Protocol data layer
+
+The XML is parsed into plain data, not code forms:
+
+#+begin_src emacs-lisp
+(cl-defstruct elwl-protocol
+  name interfaces)
+
+(cl-defstruct elwl-interface
+  name version events requests enums)
+
+(cl-defstruct elwl-arg
+  name type interface enum allow-null summary)
+
+(cl-defstruct elwl-request
+  name opcode since args destructor)
+
+(cl-defstruct elwl-event
+  name opcode since args)
+#+end_src
+
+The wire codec is built per message from this data.  Start with runtime
+bindat specs and cached closures; if profiling later demands it, generate
+=.el= files from the same data.
+
+Rules:
+
+- Native endianness, detected once (a module helper or a runtime check), not
+  hardcoded little-endian.
+- =new_id= allocates an object id and returns a =elwl-object= of the
+  declared interface/version; =allow-null= permits nil.
+- =object= arguments become object ids at pack time and object references at
+  unpack time.
+- =fd= is zero-width on the wire, with descriptors consumed from the
+  connection's fd FIFO in argument order.
+- =array= and =fixed= are first-class; =string= uses an explicit length plus
+  NUL/padding.
+- =enum= names are available as symbols and can be validated on pack.
+- =since= is checked against the object's interface version.
+
+** 5.2 Connection layer
+
+#+begin_src emacs-lisp
+(cl-defstruct (elwl-connection (:constructor elwl-connection--make))
+  process            ; unix-domain-process
+  buffer             ; unparsed bytes
+  fds                ; FIFO of received fd handles
+  objects            ; id -> elwl-object
+  next-id
+  display            ; the wl_display object
+  registry           ; the wl_registry object, once created
+  error)             ; last protocol error, if any
+#+end_src
+
+Public API:
+
+- =(elwl-connect &optional socket)=
+- =(elwl-disconnect connection)=
+- =(elwl-dispatch connection &optional timeout)= — read and dispatch all
+  complete messages.
+- =(elwl-roundtrip connection)= — send =wl_display.sync=, wait for the
+  callback, dispatch until it fires.
+- =(elwl-connection-get connection jid)= / object table helpers.
+
+No global connection state.  Callers pass the connection explicitly.
+
+** 5.3 Object layer
+
+#+begin_src emacs-lisp
+(cl-defstruct (elwl-object (:constructor elwl-object--make))
+  connection
+  id
+  interface        ; elwl-interface
+  version
+  user-data
+  listeners        ; event-name -> list of functions
+  destroyed)
+
+(cl-defstruct (elwl-event-args)  ; or a plist
+  ...)
+#+end_src
+
+Listener API:
+
+#+begin_src emacs-lisp
+(elwl-object-add-listener object 'configure #'my-configure)
+(elwl-object-remove-listener object 'configure #'my-configure)
+#+end_src
+
+Listeners receive =(OBJECT EVENT-PLIST)=.  Multiple listeners are allowed;
+there is no implicit setf mutation of descriptor conses.
+
+Requests:
+
+- Milestone 1: a checked generic request API:
+  =(elwl-request object 'create-pool '((id . ...) (fd . ...) (size . ...)))=
+  with type/version checks and a returned =new_id= object.
+- Milestone 2: generated per-interface functions such as
+  =(elwl-shm-create-pool shm size fd)= and
+  =(elwl-surface-attach surface buffer x y)=, from the same protocol data.
+  Generated functions are ordinary Elisp and byte-compile normally.
+
+Lifecycle:
+
+- Client-initiated destructors send the request and mark the object destroyed.
+- =delete_id= removes server-freed ids.
+- =elwl-registry-global-remove= invalidates bound objects.
+- Buffer release events are dispatched like any other event; the shm helper
+  tracks busy/free buffers.
+
+** 5.4 Errors
+
+Define:
+
+#+begin_src emacs-lisp
+(define-error 'elwl-error "Wayland error")
+(define-error 'elwl-protocol-error "Wayland protocol error" 'elwl-error)
+(define-error 'elwl-transport-error "Wayland transport error" 'elwl-error)
+#+end_src
+
+A =wl_display.error= event signals a =elwl-protocol-error= with the object
+id, code, and message.  Transport EOF/errors signal
+=elwl-transport-error= and run a disconnect hook.
+
+** 5.5 Events and the Emacs event loop
+
+The module already wakes Emacs through a pipe process.  The client should:
+
+- drain complete messages in the pipe filter (or a client-level callback);
+- call listeners on the main thread only;
+- offer =elwl-dispatch= for explicit pumping and
+  =elwl-accept= as the =accept-process-output= analogue;
+- later integrate frame callbacks and redisplay without blocking the command
+  loop.
+
+* 6. Higher-level modules
+
+Order of implementation:
+
+1. =wl_display=, =wl_registry=, =wl_compositor=, =wl_surface=, =wl_shm=,
+   =wl_shm_pool=, =wl_buffer=, =wl_callback=.
+2. =xdg_wm_base= / =xdg_surface= / =xdg_toplevel=.
+3. =wl_output=, =wl_seat=, =wl_keyboard=, =wl_pointer=.
+4. =wl_data_device=, layer-shell, screencopy, dmabuf as needed.
+5. A shm helper:
+   - temp file + =write-region= first (works today);
+   - =memfd_create= + a module helper to write pixels later;
+   - buffer release tracking.
+
+Input handling deserves its own design: event translation to Emacs key events,
+focus, grabs, and text input are not just another protocol module.
+
+* 7. Testing strategy
+
+** Unit / wire tests
+
+- Protocol scanner tests: every arg type, enums, since, new_id/allow-null.
+- Golden bytes captured from a native libwayland client (the proxy technique
+  used during M3).  Pin =create-pool= at 16 bytes, =keymap= at 16 bytes, etc.
+- Framing tests: split messages, multiple messages per read, fd ordering,
+  truncated/failed messages.
+
+** Integration tests
+
+- A fixture Wayland server that speaks enough of =wl_display=,
+  =wl_registry=, =wl_shm=, and =xdg_wm_base= to exercise the client
+  deterministically.
+- Headless sway (=WLR_BACKENDS=headless=) for real-compositor tests.
+- ewx for the custom protocols once the core survives sway.
+- The live demo from =examples/ewx/ewc-shm-demo.el= reimplemented with the new
+  API as an acceptance test.
+
+** Non-regressions
+
+- No global state: two connections in one Emacs.
+- =delete_id=, =global_remove=, destructors, buffer reuse.
+- Error paths: protocol error, transport close, unknown object/opcode.
+
+* 8. Milestones
+
+** W0 — Protocol layer (implemented)
+
+- Repo scaffold, =maak.scm=, README.
+- XML parser to data model; enum and since support.
+- Wire codec for all arg types, native endianness.
+- Golden wire tests, including fd/array/fixed/string/new_id.
+- No dependency on a real compositor.  Implemented in =elwl-protocol.el=, =elwl-object.el=, =elwl-wire.el=, with 12 ERT tests in =test/elwl-protocol-test.el= (including an optional real =wayland.xml= layout test).
+
+** W1 — Connection and object core
+
+- =elwl-connect=, dispatch, roundtrip, id allocation, object table.
+- =wl_display=, =wl_registry=, globals, bind, delete_id.
+- Fixture server; transport/protocol error tests.
+
+** W2 — Shm and xdg surface
+
+- =wl_compositor=, =wl_surface=, =wl_shm=, =wl_shm_pool=, =wl_buffer=.
+- Temp-file shm pool; xdg toplevel; configure/ack/commit.
+- Reimplement the M3 demo and compare behavior with =examples/ewx=.
+
+** W3 — Lifecycle and events
+
+- Multiple listeners, removal, buffer release, frame callbacks.
+- Registry global_remove, destructors, connection cleanup.
+- Headless sway tests.
+
+** W4 — Input and output
+
+- =wl_output=, =wl_seat=, =wl_keyboard=, =wl_pointer=.
+- Data device and clipboard if needed.
+- Input translation design; focus/grab semantics.
+
+** W5 — Packaging
+
+- GPLv3, Emacs 28.2+ floor, dependency on =unix-domain-process=.
+- MELPA/NonGNU ELPA/native-module installation docs.
+- Optionally vendor protocol XML with a version policy.
+
+* 9. Decisions still open
+
+1. Name and repo path: =elwl= (chosen).  Avoid reusing the ewx PoC name.
+2. Runtime bindat codecs vs build-time generated =.el= protocol files.
+   Recommendation: runtime data + cached closures first; generate only for
+   hot paths if needed.
+3. Whether the client ships its own XML files or resolves them from
+   =pkg-config=.  Recommendation: ship the stable core XML for reproducibility,
+   allow overrides.
+4. Emacs floor.  The module is 28.2+; the client should match unless there is
+   a reason to require newer.
+5. How far to go on input/redisplay before calling the client usable.
