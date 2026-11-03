@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="test_protocol">
+  <copyright>Fixture for elwl tests.</copyright>
+
+  <interface name="wl_test" version="2">
+    <description summary="test interface"/>
+    <enum name="error">
+      <entry name="bad" value="0" summary="bad"/>
+      <entry name="worse" value="3" summary="worse"/>
+      <entry name="hex" value="0x10" summary="hex"/>
+    </enum>
+
+    <request name="do_uint">
+      <arg name="value" type="uint"/>
+    </request>
+    <request name="do_int">
+      <arg name="value" type="int"/>
+    </request>
+    <request name="do_fixed">
+      <arg name="value" type="fixed"/>
+    </request>
+    <request name="do_string">
+      <arg name="text" type="string"/>
+    </request>
+    <request name="do_array">
+      <arg name="data" type="array"/>
+    </request>
+    <request name="send_fd">
+      <arg name="fd" type="fd"/>
+      <arg name="value" type="uint"/>
+    </request>
+    <request name="create_child">
+      <arg name="id" type="new_id" interface="wl_test_child"/>
+    </request>
+    <request name="generic_new">
+      <arg name="id" type="new_id"/>
+      <arg name="value" type="uint"/>
+    </request>
+    <request name="create_pool">
+      <arg name="id" type="new_id" interface="wl_test_pool"/>
+      <arg name="fd" type="fd"/>
+      <arg name="size" type="int"/>
+    </request>
+    <request name="set_buffer">
+      <arg name="buffer" type="object" allow-null="true"/>
+    </request>
+    <request name="set_enum">
+      <arg name="code" type="uint" enum="error"/>
+    </request>
+    <request name="destroy" type="destructor"/>
+
+    <event name="done">
+      <arg name="value" type="uint"/>
+    </event>
+    <event name="keymap">
+      <arg name="format" type="uint"/>
+      <arg name="fd" type="fd"/>
+      <arg name="size" type="uint"/>
+    </event>
+    <event name="array_event">
+      <arg name="data" type="array"/>
+    </event>
+    <event name="string_event">
+      <arg name="text" type="string"/>
+    </event>
+    <event name="fixed_event">
+      <arg name="value" type="fixed"/>
+    </event>
+    <event name="enum_event" since="2">
+      <arg name="code" type="uint" enum="error"/>
+    </event>
+    <event name="object_event">
+      <arg name="object" type="object" allow-null="true"/>
+    </event>
+  </interface>
+
+  <interface name="wl_test_child" version="1">
+    <request name="ping">
+      <arg name="value" type="uint"/>
+    </request>
+  </interface>
+
+  <interface name="wl_test_pool" version="1">
+    <request name="resize">
+      <arg name="size" type="int"/>
+    </request>
+  </interface>
+</protocol>

@@ -1,0 +1,229 @@
+;;; elwl-protocol.el --- Wayland protocol XML data model -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026  elwl contributors
+
+;; This file is part of elwl.
+
+;; elwl is free software: you can redistribute it and/or modify it under the
+;; terms of the GNU General Public License as published by the Free Software
+;; Foundation, either version 3 of the License, or (at your option) any later
+;; version.
+
+;;; Commentary:
+
+;; Parse Wayland protocol XML into plain data.  This file deliberately does
+;; not generate code forms or bindat closures; the wire layer builds codecs
+;; from these structures.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'dom)
+(require 'subr-x)
+
+(defgroup elwl nil
+  "Elisp Wayland client."
+  :group 'comm)
+
+(cl-defstruct (elwl-arg (:constructor elwl-arg--make) (:copier nil))
+  "A Wayland request/event argument."
+  (name nil :type symbol :read-only t)
+  (type nil :type symbol :read-only t)
+  (interface nil :type (or null symbol) :read-only t)
+  (enum nil :type (or null symbol) :read-only t)
+  (allow-null nil :type boolean :read-only t)
+  (summary nil :type (or null string) :read-only t))
+
+(cl-defstruct (elwl-request (:constructor elwl-request--make) (:copier nil))
+  "A Wayland request."
+  (name nil :type symbol :read-only t)
+  (opcode nil :type integer :read-only t)
+  (since 1 :type integer :read-only t)
+  (args nil :type list :read-only t)
+  (destructor nil :type boolean :read-only t)
+  (summary nil :type (or null string) :read-only t))
+
+(cl-defstruct (elwl-event (:constructor elwl-event--make) (:copier nil))
+  "A Wayland event."
+  (name nil :type symbol :read-only t)
+  (opcode nil :type integer :read-only t)
+  (since 1 :type integer :read-only t)
+  (args nil :type list :read-only t)
+  (summary nil :type (or null string) :read-only t))
+
+(cl-defstruct (elwl-enum-entry (:constructor elwl-enum-entry--make)
+                               (:copier nil))
+  (name nil :type symbol :read-only t)
+  (value nil :type integer :read-only t)
+  (summary nil :type (or null string) :read-only t))
+
+(cl-defstruct (elwl-enum (:constructor elwl-enum--make) (:copier nil))
+  (name nil :type symbol :read-only t)
+  (entries nil :type list :read-only t))
+
+(cl-defstruct (elwl-interface (:constructor elwl-interface--make)
+                              (:copier nil))
+  (name nil :type symbol :read-only t)
+  (version 1 :type integer :read-only t)
+  (events nil :type list :read-only t)
+  (requests nil :type list :read-only t)
+  (enums nil :type list :read-only t)
+  (summary nil :type (or null string) :read-only t))
+
+(cl-defstruct (elwl-protocol (:constructor elwl-protocol--make) (:copier nil))
+  (name nil :type symbol :read-only t)
+  (interfaces nil :type list :read-only t)
+  (summary nil :type (or null string) :read-only t)
+  (source nil :type (or null string) :read-only t))
+
+(defun elwl--intern (string)
+  "Intern a Wayland XML name, replacing underscores with hyphens."
+  (when string
+    (intern (string-replace "_" "-" string))))
+
+(defun elwl--number (string &optional default)
+  "Parse STRING as a decimal or 0x-prefixed integer.
+Return DEFAULT if STRING is nil."
+  (cond
+   ((null string) default)
+   ((string-prefix-p "0x" string)
+    (read (concat "#x" (substring string 2))))
+   ((string-prefix-p "0X" string)
+    (read (concat "#x" (substring string 2))))
+   (t (string-to-number string))))
+
+(defun elwl--bool (string)
+  (equal string "true"))
+
+(defun elwl--children (node tag)
+  "Return direct child elements of NODE with TAG."
+  (seq-filter (lambda (child)
+                (and (consp child)
+                     (eq (dom-tag child) tag)))
+              (dom-children node)))
+
+(defun elwl--parse-arg (node)
+  (elwl-arg--make
+   :name (elwl--intern (dom-attr node 'name))
+   :type (intern (dom-attr node 'type))
+   :interface (elwl--intern (dom-attr node 'interface))
+   :enum (elwl--intern (dom-attr node 'enum))
+   :allow-null (elwl--bool (dom-attr node 'allow-null))
+   :summary (dom-attr node 'summary)))
+
+(defun elwl--parse-args (node)
+  (mapcar #'elwl--parse-arg (elwl--children node 'arg)))
+
+(defun elwl--parse-enum (node)
+  (elwl-enum--make
+   :name (elwl--intern (dom-attr node 'name))
+   :entries
+   (mapcar (lambda (entry)
+             (elwl-enum-entry--make
+              :name (elwl--intern (dom-attr entry 'name))
+              :value (elwl--number (dom-attr entry 'value) 0)
+              :summary (dom-attr entry 'summary)))
+           (elwl--children node 'entry))))
+
+(defun elwl--parse-event (node opcode)
+  (elwl-event--make
+   :name (elwl--intern (dom-attr node 'name))
+   :opcode opcode
+   :since (elwl--number (dom-attr node 'since) 1)
+   :args (elwl--parse-args node)
+   :summary (dom-attr node 'summary)))
+
+(defun elwl--parse-request (node opcode)
+  (elwl-request--make
+   :name (elwl--intern (dom-attr node 'name))
+   :opcode opcode
+   :since (elwl--number (dom-attr node 'since) 1)
+   :args (elwl--parse-args node)
+   :destructor (equal (dom-attr node 'type) "destructor")
+   :summary (dom-attr node 'summary)))
+
+(defun elwl--parse-interface (node)
+  (let ((events (elwl--children node 'event))
+        (requests (elwl--children node 'request)))
+    (elwl-interface--make
+     :name (elwl--intern (dom-attr node 'name))
+     :version (elwl--number (dom-attr node 'version) 1)
+     :events (cl-loop for event in events
+                      for opcode from 0
+                      collect (elwl--parse-event event opcode))
+     :requests (cl-loop for request in requests
+                        for opcode from 0
+                        collect (elwl--parse-request request opcode))
+     :enums (mapcar #'elwl--parse-enum (elwl--children node 'enum))
+     :summary (dom-attr node 'summary))))
+
+(defun elwl-protocol-load-string (xml &optional interfaces source)
+  "Parse XML into an `elwl-protocol'.
+INTERFACES, if non-nil, is a list of interface name symbols to keep.
+SOURCE is stored for diagnostics."
+  (with-temp-buffer
+    (insert xml)
+    (let* ((dom (libxml-parse-xml-region (point-min) (point-max)))
+           (interface-nodes (elwl--children dom 'interface))
+           (selected (if interfaces
+                         (seq-filter
+                          (lambda (node)
+                            (member (elwl--intern (dom-attr node 'name))
+                                    interfaces))
+                          interface-nodes)
+                       interface-nodes)))
+      (elwl-protocol--make
+       :name (elwl--intern (dom-attr dom 'name))
+       :interfaces (mapcar #'elwl--parse-interface selected)
+       :summary (dom-attr dom 'summary)
+       :source source))))
+
+(defun elwl-protocol-load-file (path &optional interfaces)
+  "Parse the Wayland protocol XML at PATH.
+INTERFACES, if non-nil, is a list of interface name symbols to keep."
+  (with-temp-buffer
+    (insert-file-contents path)
+    (elwl-protocol-load-string (buffer-string) interfaces path)))
+
+(defun elwl-protocol-interface (protocol name)
+  "Return the interface NAME from PROTOCOL, or nil."
+  (cl-find name (elwl-protocol-interfaces protocol)
+           :key #'elwl-interface-name :test #'eq))
+
+(defun elwl-interface-request (interface name)
+  "Return the request NAME from INTERFACE, or nil."
+  (cl-find name (elwl-interface-requests interface)
+           :key #'elwl-request-name :test #'eq))
+
+(defun elwl-interface-event (interface name)
+  "Return the event NAME from INTERFACE, or nil."
+  (cl-find name (elwl-interface-events interface)
+           :key #'elwl-event-name :test #'eq))
+
+(defun elwl-interface-request-by-opcode (interface opcode)
+  "Return the request with OPCODE from INTERFACE, or nil."
+  (cl-find opcode (elwl-interface-requests interface)
+           :key #'elwl-request-opcode :test #'=))
+
+(defun elwl-interface-event-by-opcode (interface opcode)
+  "Return the event with OPCODE from INTERFACE, or nil."
+  (cl-find opcode (elwl-interface-events interface)
+           :key #'elwl-event-opcode :test #'=))
+
+(defun elwl-interface-enum (interface name)
+  "Return the enum NAME from INTERFACE, or nil."
+  (cl-find name (elwl-interface-enums interface)
+           :key #'elwl-enum-name :test #'eq))
+
+(defun elwl-enum-entry-by-name (enum name)
+  "Return the entry NAME from ENUM, or nil."
+  (cl-find name (elwl-enum-entries enum)
+           :key #'elwl-enum-entry-name :test #'eq))
+
+(defun elwl-enum-entry-by-value (enum value)
+  "Return the entry with VALUE from ENUM, or nil."
+  (cl-find value (elwl-enum-entries enum)
+           :key #'elwl-enum-entry-value :test #'=))
+
+(provide 'elwl-protocol)
+;;; elwl-protocol.el ends here

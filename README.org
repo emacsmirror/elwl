@@ -1,0 +1,71 @@
+#+TITLE: elwl — an Emacs Lisp Wayland client
+#+OPTIONS: ^:{}
+
+elwl is a clean-room Wayland client library for Emacs Lisp.  It is a separate
+project from the `unix-domain-process` dynamic module and depends on it only
+through the public Lisp API.
+
+** Status: W0 (protocol/wire layer)**
+
+The current milestone parses Wayland protocol XML into plain data and provides
+a tested wire codec.  There is no connection/object/dispatch layer yet; that is
+W1.
+
+* Layout
+
+| File | Purpose |
+|------+---------|
+| =elwl-protocol.el= | XML -> protocol/interface/event/request/enum data |
+| =elwl-wire.el= | Native-endian Wayland encoding, fd/array/fixed/string handling, framing |
+| =elwl-object.el= | Minimal object identity used by the wire layer |
+| =test/fixtures/test-protocol.xml= | Hermetic protocol fixture |
+| =test/elwl-protocol-test.el= | ERT tests for parsing and wire bytes |
+| =maak.scm= | =maak compile= / =maak test= |
+
+* What W0 covers
+
+- XML parsing with `libxml`/`dom`, no code-form generation.
+- Protocol/interface/event/request/enum/arg structures.
+- Opcodes in document order; `since`; destructor requests; `allow-null`;
+  `new_id` interface and enum metadata.
+- Native byte order (heuristic, overridable via `elwl-native-endian`).
+- Wire encoding/decoding for:
+  - `uint`, `int`, `enum`, `object`, `new_id`;
+  - `fixed` (signed 24.8);
+  - `string` (UTF-8, length includes NUL, 4-byte padding);
+  - `array` (length + bytes + padding);
+  - `fd` (zero bytes on the wire; descriptors are collected separately);
+  - `new_id` without an interface (interface name/version/id).
+- Header encode/decode and message framing for partial/multiple messages.
+- Golden tests, including the 16-byte `create-pool` layout and the 16-byte
+  `keymap` event layout.
+
+* Tests
+
+#+begin_src shell
+maak test
+#+end_src
+
+There are 12 ERT tests.  Most are hermetic and use
+`test/fixtures/test-protocol.xml`; one optional test parses the installed
+`wayland.xml` (via `pkg-config`) and pins the real `create-pool`/`keymap`
+layouts.  No compositor or native module is needed.
+
+* Dependency on unix-domain-process
+
+W1 will `(require 'unix-domain-process)` and use the public API only:
+`make-unix-domain-process`, `unix-domain-process-send`,
+`unix-domain-process-accept`, `unix-domain-process-close`, and fd handles.
+During development, point `load-path` at the module repository and set
+`UDP_MODULE` to the built shared library.
+
+* Notes and limitations
+
+- The host endianness heuristic is based on `system-configuration`; set
+  `elwl-native-endian` explicitly on unusual platforms.
+- `string` values are UTF-8 encoded on pack and decoded on unpack.
+- `array` values are returned as unibyte strings.
+- Enums are returned as symbols when known, otherwise as integers.
+- `new_id` without an interface leaves its interface/version fields in the
+  unpacked alist; the connection layer will resolve them in W1.
+- The license is GPLv3; see =COPYING=.
