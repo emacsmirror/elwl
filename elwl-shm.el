@@ -22,7 +22,8 @@
   "A wl_shm_pool backed by a temp file."
   (object nil :read-only t)
   (file nil :type string :read-only t)
-  (size 0 :type integer :read-only t))
+  (size 0 :type integer :read-only t)
+  (fd nil :read-only t))
 
 (cl-defstruct (elwl-shm-buffer (:constructor elwl-shm-buffer--make)
                                (:copier nil))
@@ -59,7 +60,8 @@ Return an `elwl-shm-pool'.  The temporary file is deleted by
          (file (elwl-shm--create-file size))
          (fd (unix-domain-process-open-file file))
          (object (elwl-object-create connection 'wl-shm-pool
-                                     (elwl-object-version shm))))
+                                     (elwl-object-version shm)))
+         (pool nil))
     (unwind-protect
         (condition-case err
             (progn
@@ -67,11 +69,14 @@ Return an `elwl-shm-pool'.  The temporary file is deleted by
                             (list (cons 'id object)
                                   (cons 'fd fd)
                                   (cons 'size size)))
-              (elwl-shm-pool--make :object object :file file :size size))
+              (setq pool (elwl-shm-pool--make
+                          :object object :file file :size size :fd fd))
+              pool)
           (error
            (ignore-errors (delete-file file))
            (signal (car err) (cdr err))))
-      (unix-domain-process-close-fd fd))))
+      (unless pool
+        (unix-domain-process-close-fd fd)))))
 
 (defun elwl-shm-pool-create-buffer (pool width height &optional format offset)
   "Create a wl_buffer on POOL.
@@ -117,8 +122,9 @@ defaults to zero.  Return an `elwl-shm-buffer', initially busy."
   "Write DATA into BUFFER at OFFSET bytes relative to its region.
 DATA must be a unibyte string no larger than BUFFER's stride * height.
 OFFSET defaults to zero and is relative to the buffer's own offset within
-the shared pool.  The pool file is read-modify-written, so buffers sharing a
-pool are not overwritten.  Return BUFFER."
+the shared pool.  Writes use `pwrite' through the retained pool descriptor
+when available, with a read-modify-write fallback.  Buffers sharing a pool
+are not overwritten.  Return BUFFER."
   (unless (stringp data)
     (signal 'wrong-type-argument (list 'stringp data)))
   (when (multibyte-string-p data)
@@ -138,17 +144,20 @@ pool are not overwritten.  Return BUFFER."
     (unless (<= end (elwl-shm-pool-size pool))
       (error "Write extends beyond shm pool"))
     (when (> (length data) 0)
-      (let ((existing
-             (with-temp-buffer
-               (set-buffer-multibyte nil)
-               (insert-file-contents-literally file)
-               (buffer-string))))
-        (setq existing
-              (concat (substring existing 0 start)
-                      data
-                      (substring existing end)))
-        (let ((coding-system-for-write 'binary))
-          (write-region existing nil file nil 'silent))))
+      (if (and (elwl-shm-pool-fd pool)
+               (fboundp 'unix-domain-process-write-fd))
+          (unix-domain-process-write-fd (elwl-shm-pool-fd pool) data start)
+        (let ((existing
+               (with-temp-buffer
+                 (set-buffer-multibyte nil)
+                 (insert-file-contents-literally file)
+                 (buffer-string))))
+          (setq existing
+                (concat (substring existing 0 start)
+                        data
+                        (substring existing end)))
+          (let ((coding-system-for-write 'binary))
+            (write-region existing nil file nil 'silent)))))
     buffer))
 
 (defun elwl-shm-buffer-fill (buffer color)
@@ -184,6 +193,9 @@ The pixel bytes are written in little-endian BGRA order, matching the
   "Destroy POOL's wl_shm_pool and delete its temp file."
   (when (elwl-shm-pool-p pool)
     (elwl-object-destroy (elwl-shm-pool-object pool))
+    (let ((fd (elwl-shm-pool-fd pool)))
+      (when fd
+        (ignore-errors (unix-domain-process-close-fd fd))))
     (let ((file (elwl-shm-pool-file pool)))
       (when (and file (file-exists-p file))
         (ignore-errors (delete-file file)))))

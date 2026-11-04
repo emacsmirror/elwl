@@ -109,8 +109,8 @@ signaling from a timer callback.
 
 - `(elwl-shm-buffer-write BUFFER DATA &optional OFFSET)` writes a unibyte
   `stride*height` pixel block at `OFFSET` relative to the buffer's pool region.
-  Writes are read-modify-write, so buffers sharing a pool are not clobbered.
-  `elwl-shm-buffer-fill` is implemented on top of it.
+  It uses fd-fairy's `pwrite` primitive when available, with a
+  read-modify-write fallback.  `elwl-shm-buffer-fill` is implemented on top.
 - `(elwl-registry-bind-global REGISTRY GLOBAL &optional VERSION)` binds a
   specific global plist; `(elwl-registry-find-all ...)` enumerates matches.
 - `(elwl-output-bind-global ...)`, `(elwl-output-bind-all ...)`, and
