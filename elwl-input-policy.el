@@ -11,8 +11,9 @@
 ;; - tracks keyboard and pointer focus surfaces from enter/leave events;
 ;; - routes events to per-surface handlers;
 ;; - maintains a grab stack for popup/menu input;
-;; - optionally translates key events through the XKB keymap and injects the
-;;   resulting Emacs key sequence via `unread-command-events'.
+;; - optionally translates key events through the XKB keymap and, when
+;;   explicitly requested, injects the resulting Emacs key sequence via
+;;   `elwl-input-inject-key'.  Handlers remain the primary API.
 ;;
 ;; It does not implement compositor-side grabs by itself.  A caller that
 ;; issues xdg_popup.grab should also call `elwl-input-policy-grab' for the
@@ -148,6 +149,25 @@ released automatically when POPUP receives popup_done."
        (elwl-input-policy-ungrab policy surface)))
     popup))
 
+(defun elwl-input-inject-key (key-sequence)
+  "Append KEY-SEQUENCE to `unread-command-events'.
+This is an opt-in adapter for keyboard-like clients; it preserves the order
+of already queued events."
+  (when key-sequence
+    (setq unread-command-events
+          (append unread-command-events
+                  (listify-key-sequence key-sequence))))
+  key-sequence)
+
+(defun elwl-input-policy--maybe-inject (policy event)
+  "Inject EVENT's key sequence according to POLICY's INJECT setting."
+  (let ((inject (elwl-input-policy-inject policy))
+        (sequence (plist-get event :key-sequence)))
+    (when (and inject sequence (plist-get event :target))
+      (if (functionp inject)
+          (funcall inject sequence event)
+        (elwl-input-inject-key sequence)))))
+
 (defun elwl-input-policy--handle-key (policy arguments)
   "Translate and dispatch a wl_keyboard key event ARGUMENTS."
   (let* ((keyboard (elwl-input-policy-keyboard policy))
@@ -160,13 +180,8 @@ released automatically when POPUP receives popup_done."
                               :time (alist-get 'time arguments)
                               :state (alist-get 'state arguments))
                         translated)))
-    (when (and (elwl-input-policy-inject policy)
-               (eq (alist-get 'state arguments) 'pressed)
-               (plist-get translated :key-sequence))
-      (setq unread-command-events
-            (append (listify-key-sequence
-                     (plist-get translated :key-sequence))
-                    unread-command-events)))
+    (when (eq (alist-get 'state arguments) 'pressed)
+      (elwl-input-policy--maybe-inject policy event))
     (elwl-input-policy--dispatch policy 'keyboard target event)))
 
 (defun elwl-input-policy--handle-pointer (policy event-name arguments)
@@ -210,8 +225,10 @@ released automatically when POPUP receives popup_done."
                                             (inject nil))
   "Create an input policy for SEAT.
 KEY-HANDLER and POINTER-HANDLER are fallbacks for events without a
-per-surface handler.  When INJECT is non-nil, translated key sequences are
-pushed onto `unread-command-events'."
+per-surface handler.  INJECT is nil, t, or a function.  With t, pressed
+translated keys with a target surface are appended via
+`elwl-input-inject-key'; with a function, it is called as
+\(FUNCTION KEY-SEQUENCE EVENT).  Handlers still receive every event."
   (let* ((keyboard (elwl-seat-get-keyboard seat))
          (pointer (elwl-seat-get-pointer seat))
          (policy (elwl-input-policy--make

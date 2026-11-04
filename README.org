@@ -48,7 +48,7 @@ focus/grab policy layer.
 | =test/elwl-w3-test.el= | ERT tests for lifecycle, shm, frame callbacks, layer shell |
 | =test/elwl-xdg-test.el= | ERT tests for xdg toplevel, positioner, and popup |
 | =test/elwl-input-test.el= | ERT tests for output, seat, keyboard, pointer, focus, and grabs |
-| =test/elwl-input-policy-test.el= | XKB translation and focus/grab tests |
+| =test/elwl-input-policy-test.el= | XKB translation, focus/grab, and injection tests |
 | =demo/elwl-layer-shell-demo.el= | Live layer-shell configure/commit smoke test |
 | =demo/elwl-xdg-demo.el= | Live xdg toplevel + popup smoke test |
 | =demo/elwl-input-demo.el= | Live seat/keyboard/pointer smoke test |
@@ -131,9 +131,9 @@ signaling from a timer callback.
 maak test
 #+end_src
 
-There are 36 ERT tests: 12 protocol/wire, 8 connection/registry, 7
+There are 37 ERT tests: 12 protocol/wire, 8 connection/registry, 7
 lifecycle/shm/layer-shell, 3 xdg toplevel/positioner/popup, 4 input/output,
-and 2 translation/focus/grab tests.  The connection, W3, and
+and 3 translation/focus/grab/injection tests.  The connection, W3, and
 xdg tests use the Python fixture server and therefore need the `fd-fairy`
 module.  By default `maak` looks for it in
 `../process-send-message`; override with `ELWL_FD_FAIRY_DIR` or `FD_FAIRY_MODULE`:
@@ -246,9 +246,13 @@ During development, point `load-path` at the module repository and set
 - The input modules expose Wayland-level events and the XKB keymap.  A small
   pure-Elisp XKB subset translates keycodes/levels/modifiers; full XKB
   actions, multiple groups, compose, and layout switching are not implemented.
-- `elwl-input-policy` routes events to focus/grab surfaces and can optionally
-  push translated key sequences onto `unread-command-events'.  It does not
-  implement compositor-side grabs or an Emacs command-loop integration policy.
+- `elwl-input-policy` routes events to focus/grab surfaces; handlers are the
+  primary API.  Key injection is opt-in: `:inject t` uses
+  `elwl-input-inject-key`, or `:inject` may be a function called with
+  `(KEY-SEQUENCE EVENT)`.  Injection only occurs for pressed keys with a
+  focused/grab target, and appends to `unread-command-events` without reversing
+  queued input.  It does not implement compositor-side grabs or a full
+  command-loop integration policy.
 - `elwl-input-policy-grab-popup` sends `xdg_popup.grab` and mirrors it in the
   local grab stack; the local grab is released automatically on `popup_done`.
 - Focus/grab policy is local state.  If you issue `xdg_popup.grab` manually,

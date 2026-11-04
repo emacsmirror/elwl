@@ -77,5 +77,37 @@
     (elwl-input-policy--dispatch-event policy 'pointer '(:type pointer))
     (should (eq (caar calls) 'two))))
 
+
+(ert-deftest elwl-input-injection-adapter ()
+  "Explicit injection appends keys and skips releases/unfocused events."
+  (let ((unread-command-events (list ?x)))
+    (elwl-input-inject-key (kbd "C-a"))
+    (should (equal unread-command-events
+                   (append (list ?x)
+                           (listify-key-sequence (kbd "C-a"))))))
+  (let* ((xkb (elwl-xkb-parse elwl-input-policy-test--keymap))
+         (keyboard (elwl-keyboard--make
+                    :keymap-table xkb
+                    :modifiers nil))
+         (injected nil)
+         (dispatched nil)
+         (policy (elwl-input-policy--make
+                  :keyboard keyboard
+                  :inject
+                  (lambda (sequence event)
+                    (setq injected (list sequence event))))))
+    (elwl-input-policy-register-surface
+     policy 1 (lambda (event) (setq dispatched event)))
+    (setf (elwl-input-policy-keyboard-focus policy) 1)
+    (elwl-input-policy--handle-key
+     policy '((key . 38) (state . pressed) (serial 1) (time 2)))
+    (should (equal (car injected) "a"))
+    (should dispatched)
+    (setq injected nil dispatched nil)
+    (elwl-input-policy--handle-key
+     policy '((key . 38) (state . released) (serial 3) (time 4)))
+    (should-not injected)
+    (should dispatched)))
+
 (provide 'elwl-input-policy-test)
 ;;; elwl-input-policy-test.el ends here
