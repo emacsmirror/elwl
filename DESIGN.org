@@ -3,11 +3,11 @@
 #+STARTUP: overview
 #+OPTIONS: toc:2 num:nil ^:{}
 
-* 1. Relationship to the process-send-message module
+* 1. Relationship to the fd-fairy module
 
 =elwl= is a separate repository.  It depends on the
-=unix-domain-process= dynamic module, which lives in its own repository
-(=process-send-message=).  The module owns the Unix socket and fd transport;
+=fd-fairy= dynamic module, which lives in its own repository
+(=fd-fairy=).  The module owns the Unix socket and fd transport;
 =elwl= owns Wayland protocol semantics.  The only module API =elwl= may use is
 the public one:
 
@@ -15,7 +15,7 @@ the public one:
   =unix-domain-process-accept=, =unix-domain-process-close=,
   =unix-domain-process-open-file=, fd handles.
 
-A wayland client proof of concept lives in process-send-message under =examples/ewx/=
+A wayland client proof of concept lives in fd-fairy under =examples/ewx/=
 and remains a reference and test vector.  It is not part of =elwl=.  This file
 is the canonical design.
 
@@ -94,8 +94,8 @@ elwl/
   README.org
 #+end_example
 
-The client should =require 'unix-domain-process= and document how to install or
-load the native module.  In development, =UDP_MODULE= plus a local =load-path=
+The client should =require 'fd-fairy= and document how to install or
+load the native module.  In development, =FD_FAIRY_MODULE= plus a local =load-path=
 is enough.
 
 * 5. Architecture
@@ -144,7 +144,7 @@ Rules:
 
 #+begin_src emacs-lisp
 (cl-defstruct (elwl-connection (:constructor elwl-connection--make))
-  process            ; unix-domain-process
+  process            ; fd-fairy
   buffer             ; unparsed bytes
   fds                ; FIFO of received fd handles
   objects            ; id -> elwl-object
@@ -339,7 +339,7 @@ focus, grabs, and text input are not just another protocol module.
 
 ** W5 — Packaging
 
-- GPLv3, Emacs 28.2+ floor, dependency on =unix-domain-process=.
+- GPLv3, Emacs 28.2+ floor, dependency on =fd-fairy=.
 - MELPA/NonGNU ELPA/native-module installation docs.
 - Optionally vendor protocol XML with a version policy.
 

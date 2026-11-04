@@ -5,11 +5,14 @@
   #:export (default all compile test test-protocol test-connection test-w3 checkdoc package-lint check clean))
 
 (define emacs (or (getenv "EMACS") "emacs"))
-(define udp-dir
-  (or (getenv "ELWL_UDP_DIR") "../process-send-message"))
-(define udp-module
-  (or (getenv "UDP_MODULE")
-      (string-append udp-dir "/target/debug/libprocess_send_message.so")))
+(define fd-fairy-dir
+  (or (getenv "ELWL_FD_FAIRY_DIR")
+      (getenv "ELWL_UDP_DIR")
+      "../process-send-message"))
+(define fd-fairy-module
+  (or (getenv "FD_FAIRY_MODULE")
+      (getenv "UDP_MODULE")
+      (string-append fd-fairy-dir "/target/debug/libfd_fairy.so")))
 (define source-files
   '("elwl.el"
     "elwl-protocol.el"
@@ -28,12 +31,12 @@
 
 (define (compile)
   "Byte-compile the elwl sources.
-The connection layer requires the unix-domain-process module; ELWL_UDP_DIR
-or UDP_MODULE must point at a built module."
+The connection layer requires the fd-fairy module; ELWL_FD_FAIRY_DIR
+(or the legacy ELWL_UDP_DIR) or FD_FAIRY_MODULE must point at a built module."
   (for-each
    (lambda (file)
-     ($ (list (format #f "UDP_MODULE=~a ~a -Q --batch -L . -L ~a -f batch-byte-compile ~a"
-                      udp-module emacs udp-dir file))))
+     ($ (list (format #f "FD_FAIRY_MODULE=~a ~a -Q --batch -L . -L ~a -f batch-byte-compile ~a"
+                      fd-fairy-module emacs fd-fairy-dir file))))
    source-files))
 
 (define (compile-protocol)
@@ -53,14 +56,14 @@ or UDP_MODULE must point at a built module."
 (define (test-connection)
   "Run the connection/registry ERT suite against the fixture server."
   (compile)
-  ($ (list (format #f "UDP_MODULE=~a ~a -Q --batch -L . -L ~a -l ~a -f ert-run-tests-batch-and-exit"
-                   udp-module emacs udp-dir connection-test))))
+  ($ (list (format #f "FD_FAIRY_MODULE=~a ~a -Q --batch -L . -L ~a -l ~a -f ert-run-tests-batch-and-exit"
+                   fd-fairy-module emacs fd-fairy-dir connection-test))))
 
 (define (test-w3)
   "Run the lifecycle/shm/layer-shell ERT suite."
   (compile)
-  ($ (list (format #f "UDP_MODULE=~a ~a -Q --batch -L . -L ~a -l ~a -f ert-run-tests-batch-and-exit"
-                   udp-module emacs udp-dir w3-test))))
+  ($ (list (format #f "FD_FAIRY_MODULE=~a ~a -Q --batch -L . -L ~a -l ~a -f ert-run-tests-batch-and-exit"
+                   fd-fairy-module emacs fd-fairy-dir w3-test))))
 
 (define (test)
   "Run all ERT suites."

@@ -20,7 +20,7 @@
 ;;; Commentary:
 
 ;; elwl is a Wayland client library for Emacs Lisp.  It depends on the
-;; unix-domain-process dynamic module for AF_UNIX transport and SCM_RIGHTS
+;; fd-fairy dynamic module for AF_UNIX transport and SCM_RIGHTS
 ;; file-descriptor passing.
 ;;
 ;; Current status: W3.  Protocol XML parsing, wire encoding, connections,

@@ -2,7 +2,7 @@
 #+OPTIONS: ^:{}
 
 elwl is a clean-room Wayland client library for Emacs Lisp.  It is a separate
-project from the `unix-domain-process` dynamic module and depends on it only
+project from the `fd-fairy` dynamic module and depends on it only
 through the public Lisp API.
 
 ** Status: W3 (lifecycle, shm, and layer shell)**
@@ -60,7 +60,7 @@ xdg-shell/toplevel support is still pending.
 
 * What W1 covers
 
-- `elwl-connect` over `unix-domain-process`, with a receive buffer and fd FIFO.
+- `elwl-connect` over `fd-fairy`, with a receive buffer and fd FIFO.
 - Client object table, id allocation/reuse, `delete_id` handling.
 - Event dispatch to multiple per-object listeners.
 - `wl_display.sync` roundtrips.
@@ -99,11 +99,11 @@ maak test
 
 There are 25 ERT tests: 12 protocol/wire tests, 6 connection/registry tests,
 and 7 W3 lifecycle/shm/layer-shell tests.  The connection and W3 tests use the
-Python fixture server and therefore need the `unix-domain-process` module.  By default `maak` looks for it in
-`../process-send-message`; override with `ELWL_UDP_DIR` or `UDP_MODULE`:
+Python fixture server and therefore need the `fd-fairy` module.  By default `maak` looks for it in
+`../process-send-message`; override with `ELWL_FD_FAIRY_DIR` or `FD_FAIRY_MODULE`:
 
 #+begin_src shell
-ELWL_UDP_DIR=/path/to/process-send-message maak test
+ELWL_FD_FAIRY_DIR=/path/to/process-send-message maak test
 #+end_src
 
 The protocol tests are hermetic and can be run without the native module via
@@ -126,13 +126,13 @@ packs `wl_shm_pool.create_buffer` with the qualified `wl_shm.format` enum.
 W3 covers the layer-shell configure/ack/commit sequence with a buffer, plus
 buffer release and frame callbacks, against the fixture server.
 
-* Dependency on unix-domain-process
+* Dependency on fd-fairy
 
-The connection layer `(require 'unix-domain-process)` and uses the public API
+The connection layer `(require 'fd-fairy)` and uses the public API
 only: `make-unix-domain-process`, `unix-domain-process-send`,
 `unix-domain-process-accept`, `unix-domain-process-close`, and fd handles.
 During development, point `load-path` at the module repository and set
-`UDP_MODULE` to the built shared library (the `maak` test task does this).
+`FD_FAIRY_MODULE` to the built shared library (the `maak` test task does this).
 
 * Notes and limitations
 

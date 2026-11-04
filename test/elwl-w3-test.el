@@ -10,7 +10,7 @@
 ;; shm pools/buffers and buffer release, frame callbacks, global_remove
 ;; invalidation, and the wlr-layer-shell request/configure sequence.
 ;;
-;; They use the Python fixture server and the unix-domain-process module.
+;; They use the Python fixture server and the fd-fairy module.
 
 ;;; Code:
 

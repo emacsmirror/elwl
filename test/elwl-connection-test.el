@@ -6,7 +6,7 @@
 
 ;; W1 tests: connect, dispatch, roundtrip, registry globals/bind, delete_id,
 ;; protocol errors, and transport close.  They use a local Python Wayland
-;; fixture and the unix-domain-process module.
+;; fixture and the fd-fairy module.
 
 ;;; Code:
 

@@ -8,7 +8,7 @@
 
 ;; W1 connection core.  A connection owns:
 ;;
-;; - the `unix-domain-process' transport;
+;; - the `fd-fairy' transport;
 ;; - an unparsed receive buffer and a FIFO of received fd handles;
 ;; - the object table and client id allocator;
 ;; - dispatch of events to object listeners;
@@ -22,7 +22,7 @@
 (require 'elwl-protocol)
 (require 'elwl-object)
 (require 'elwl-wire)
-(require 'unix-domain-process)
+(require 'fd-fairy)
 
 (define-error 'elwl-error "Wayland error")
 (define-error 'elwl-protocol-error "Wayland protocol error" 'elwl-error)
