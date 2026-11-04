@@ -51,6 +51,7 @@ focus/grab policy layer.
 | =test/elwl-input-policy-test.el= | XKB translation and focus/grab tests |
 | =demo/elwl-layer-shell-demo.el= | Live layer-shell configure/commit smoke test |
 | =demo/elwl-xdg-demo.el= | Live xdg toplevel + popup smoke test |
+| =demo/elwl-input-demo.el= | Live seat/keyboard/pointer smoke test |
 | =scripts/checkdoc.el= | Batch checkdoc runner |
 | =scripts/package-lint.el= | Batch package-lint runner |
 | =maak.scm= | =maak compile= / =maak test= / =maak checkdoc= / =maak package-lint= |
@@ -172,6 +173,16 @@ configure: serial=157334 width=320 height=200
 buffer release observed: no (normal while mapped)
 #+end_example
 
+* Live input smoke test
+
+#+begin_src shell
+maak demo-input
+#+end_src
+
+This creates and maps an xdg toplevel, binds the seat/output, and prints
+keyboard/pointer events for `ELWL_DEMO_SECONDS` (default 5).  Focus the window
+and type or move the pointer to exercise the input path.
+
 * Live xdg-toplevel smoke test
 
 #+begin_src shell
@@ -220,8 +231,10 @@ During development, point `load-path` at the module repository and set
 - `elwl-input-policy` routes events to focus/grab surfaces and can optionally
   push translated key sequences onto `unread-command-events'.  It does not
   implement compositor-side grabs or an Emacs command-loop integration policy.
-- Focus/grab policy is local state; a caller issuing xdg_popup.grab must also
-  call `elwl-input-policy-grab` and release it on popup_done.
+- `elwl-input-policy-grab-popup` sends `xdg_popup.grab` and mirrors it in the
+  local grab stack; the local grab is released automatically on `popup_done`.
+- Focus/grab policy is local state.  If you issue `xdg_popup.grab` manually,
+  you must also call `elwl-input-policy-grab` and release it on `popup_done`.
 - =libseat= is a session/seat-management library used by compositors, not a
   Wayland client protocol.  W4 uses =wl_seat=; libseat integration is out of
   scope for this client.

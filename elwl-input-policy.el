@@ -25,6 +25,7 @@
 (require 'elwl-input)
 (require 'elwl-keyboard)
 (require 'elwl-pointer)
+(require 'elwl-xdg)
 (require 'elwl-seat)
 
 (cl-defstruct (elwl-input-policy (:constructor elwl-input-policy--make)
@@ -130,6 +131,22 @@ grab frame."
   (let* ((target (elwl-input-policy--target policy kind))
          (event (plist-put (copy-sequence event) :target target)))
     (elwl-input-policy--dispatch policy kind target event)))
+
+(defun elwl-input-policy-grab-popup (policy popup seat serial)
+  "Issue xdg_popup.grab for POPUP and mirror it in POLICY.
+SEAT may be an `elwl-seat' or a raw wl_seat object.  The local grab is
+released automatically when POPUP receives popup_done."
+  (let* ((surface (elwl-xdg-popup-surface popup))
+         (seat-object (if (elwl-seat-p seat)
+                          (elwl-seat-object seat)
+                        seat)))
+    (elwl-xdg-popup-grab popup seat-object serial)
+    (elwl-input-policy-grab policy surface)
+    (elwl-object-add-listener
+     (elwl-xdg-popup-object popup) 'popup-done
+     (lambda (_object _arguments)
+       (elwl-input-policy-ungrab policy surface)))
+    popup))
 
 (defun elwl-input-policy--handle-key (policy arguments)
   "Translate and dispatch a wl_keyboard key event ARGUMENTS."

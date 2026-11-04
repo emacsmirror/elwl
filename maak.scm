@@ -6,7 +6,7 @@
   #:export (default all compile test
              test-protocol test-connection test-w3
              test-xdg test-input test-policy
-             demo-xdg demo-layer-shell
+             demo-xdg demo-layer-shell demo-input
              checkdoc package-lint check
              clean))
 
@@ -112,6 +112,11 @@ The connection layer requires the fd-fairy module; ELWL_FD_FAIRY_DIR
 (define (demo-xdg)
   "Run the live xdg-toplevel smoke test against WAYLAND_DISPLAY."
   ($ (list (format #f "FD_FAIRY_MODULE=~a ~a -Q --batch -L . -L ~a -l demo/elwl-xdg-demo.el"
+                   fd-fairy-module emacs fd-fairy-dir))))
+
+(define (demo-input)
+  "Run the live wl_seat/keyboard/pointer smoke test."
+  ($ (list (format #f "FD_FAIRY_MODULE=~a ~a -Q --batch -L . -L ~a -l demo/elwl-input-demo.el"
                    fd-fairy-module emacs fd-fairy-dir))))
 
 (define (demo-layer-shell)

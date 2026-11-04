@@ -360,9 +360,11 @@ focus, grabs, and text input are not just another protocol module.
   per-surface handlers, and maintains a grab stack.  It can optionally push
   translated keys onto =unread-command-events=.
 - Translation is deliberately small: multi-group keymaps, actions, compose,
-  layout switching, and full XKB semantics are out of scope.  Compositor-side
-  grabs still require the caller to issue xdg_popup.grab; the policy layer
-  mirrors that with =elwl-input-policy-grab=.
+  layout switching, and full XKB semantics are out of scope.
+- =elwl-input-policy-grab-popup= sends =xdg_popup.grab= and mirrors it in the
+  local grab stack; the local grab is released automatically on =popup_done=.
+- Live input smoke test in =demo/elwl-input-demo.el= (task =maak demo-input=)
+  binds seat/output and prints keyboard/pointer events.
 - =test/elwl-input-policy-test.el= covers keycode/level/modifier translation
   and focus/grab routing.
 

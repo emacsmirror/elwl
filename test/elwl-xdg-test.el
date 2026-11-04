@@ -21,6 +21,8 @@
 (require 'elwl-surface)
 (require 'elwl-shm)
 (require 'elwl-xdg)
+(require 'elwl-seat)
+(require 'elwl-input-policy)
 
 (defconst elwl-xdg-test--directory
   (file-name-directory (or load-file-name buffer-file-name)))
@@ -220,6 +222,7 @@
                                       registry 'wl-compositor 4))
                          (shm (elwl-registry-bind registry 'wl-shm 1))
                          (wm (elwl-xdg-shell-bind registry 7))
+                         (seat (elwl-seat-bind registry 9))
                          (parent-surface (elwl-compositor-create-surface
                                           compositor))
                          (parent (elwl-xdg-create-toplevel
@@ -263,7 +266,8 @@
                         (let* ((popup-surface
                                 (elwl-compositor-create-surface compositor))
                                (popup (elwl-xdg-create-popup
-                                       wm popup-surface parent positioner)))
+                                       wm popup-surface parent positioner))
+                               (policy (elwl-input-policy-create seat)))
                           (elwl-surface-commit popup-surface)
                           (should (elwl-xdg-test--dispatch-until
                                    connection
@@ -289,6 +293,10 @@
                                (not (elwl-shm-buffer-busy-p
                                      popup-buffer)))
                              2)
+                            (elwl-input-policy-grab-popup
+                             policy popup seat 7)
+                            (should (elwl-input-policy--grab-target
+                                     policy 'keyboard))
                             (elwl-xdg-popup-reposition popup positioner 7)
                             (should (elwl-xdg-test--dispatch-until
                                      connection
@@ -307,7 +315,11 @@
                                        connection
                                        (lambda ()
                                          (elwl-xdg-popup-done-p popup))
-                                       2)))
+                                       2))
+                              (should (null (elwl-input-policy-grab-stack
+                                             policy)))
+                              (should (elwl-xdg-test--records-of-kind
+                                       result-path "xdg_popup_grab")))
                             (elwl-shm-buffer-destroy popup-buffer)
                             (elwl-shm-pool-destroy popup-pool))
                           (elwl-xdg-popup-destroy popup)
