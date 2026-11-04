@@ -36,7 +36,7 @@
   (height 0 :type integer :read-only t)
   (stride 0 :type integer :read-only t)
   (format 'argb8888 :read-only t)
-  (busy nil))
+  (state 'free :type symbol))
 
 (defun elwl-shm--create-file (size)
   "Create a zero-filled temp file of SIZE bytes and return its path."
@@ -105,7 +105,7 @@ defaults to zero.  Return an `elwl-shm-buffer', initially free."
                     :height height
                     :stride stride
                     :format format
-                    :busy nil)))
+                    :state 'free)))
       (elwl-request pool-object 'create-buffer
                     (list (cons 'id object)
                           (cons 'offset offset)
@@ -116,26 +116,43 @@ defaults to zero.  Return an `elwl-shm-buffer', initially free."
       (elwl-object-add-listener
        object 'release
        (lambda (_object _arguments)
-         (setf (elwl-shm-buffer-busy buffer) nil)))
+         (setf (elwl-shm-buffer-state buffer) 'free)))
       (push buffer (elwl-shm-pool-buffers pool))
       buffer)))
 
 (defun elwl-shm-buffer-free-p (buffer)
-  "Return non-nil when BUFFER is not owned by the compositor."
-  (not (elwl-shm-buffer-busy buffer)))
+  "Return non-nil when BUFFER is free."
+  (eq (elwl-shm-buffer-state buffer) 'free))
+
+(defun elwl-shm-buffer-leased-p (buffer)
+  "Return non-nil when BUFFER is leased by this client."
+  (eq (elwl-shm-buffer-state buffer) 'leased))
+
+(defun elwl-shm-buffer-in-flight-p (buffer)
+  "Return non-nil when BUFFER has been submitted to the compositor."
+  (eq (elwl-shm-buffer-state buffer) 'in-flight))
 
 (defun elwl-shm-buffer-release-p (buffer)
   "Alias for `elwl-shm-buffer-free-p'."
   (elwl-shm-buffer-free-p buffer))
 
 (defun elwl-shm-buffer-acquire (buffer)
-  "Mark BUFFER busy and return it."
-  (setf (elwl-shm-buffer-busy buffer) t)
+  "Lease BUFFER and return it.  Signal unless BUFFER is free."
+  (unless (elwl-shm-buffer-free-p buffer)
+    (error "Buffer is not free (%S)" (elwl-shm-buffer-state buffer)))
+  (setf (elwl-shm-buffer-state buffer) 'leased)
+  buffer)
+
+(defun elwl-shm-buffer-submit (buffer)
+  "Mark leased BUFFER as in-flight after commit.  Return BUFFER."
+  (unless (elwl-shm-buffer-leased-p buffer)
+    (error "Buffer is not leased (%S)" (elwl-shm-buffer-state buffer)))
+  (setf (elwl-shm-buffer-state buffer) 'in-flight)
   buffer)
 
 (defun elwl-shm-acquire-buffer (pool width height &optional format offset)
   "Return a free matching buffer from POOL, creating one if needed.
-The returned buffer is marked busy.  FORMAT defaults to `argb8888'; OFFSET
+The returned buffer is marked leased.  FORMAT defaults to `argb8888'; OFFSET
 defaults to zero."
   (let* ((format (or format 'argb8888))
          (offset (or offset 0))
@@ -213,13 +230,17 @@ The pixel bytes are written in little-endian BGRA order, matching the
     (elwl-shm-buffer-write buffer data 0)))
 
 (defun elwl-shm-buffer-busy-p (buffer)
-  "Return non-nil while BUFFER has not been released by the compositor."
-  (elwl-shm-buffer-busy buffer))
+  "Return non-nil unless BUFFER is free."
+  (not (elwl-shm-buffer-free-p buffer)))
+
+(defun elwl-shm-buffer-busy (buffer)
+  "Compatibility alias for `elwl-shm-buffer-busy-p'."
+  (elwl-shm-buffer-busy-p buffer))
 
 (defun elwl-shm-buffer-destroy (buffer)
   "Destroy BUFFER's wl_buffer and mark it no longer busy."
   (when (elwl-shm-buffer-p buffer)
-    (setf (elwl-shm-buffer-busy buffer) nil)
+    (setf (elwl-shm-buffer-state buffer) 'free)
     (let ((pool (elwl-shm-buffer-pool buffer)))
       (when pool
         (setf (elwl-shm-pool-buffers pool)

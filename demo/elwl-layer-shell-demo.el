@@ -85,10 +85,12 @@ Return non-nil if PREDICATE became true."
                         shm (* elwl-demo-width elwl-demo-height 4)))
             (setq buffer (elwl-shm-pool-create-buffer
                           pool elwl-demo-width elwl-demo-height))
+            (elwl-shm-buffer-acquire buffer)
             (elwl-shm-buffer-fill buffer elwl-demo-color)
             (elwl-surface-attach surface (elwl-shm-buffer-object buffer))
             (elwl-surface-damage surface 0 0 elwl-demo-width elwl-demo-height)
             (elwl-surface-commit surface)
+            (elwl-shm-buffer-submit buffer)
             ;; A mapped layer surface may keep its only buffer referenced, so
             ;; this is diagnostic rather than a hard requirement.
             (setq released

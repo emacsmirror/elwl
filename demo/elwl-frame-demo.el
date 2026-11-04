@@ -93,6 +93,7 @@
                                  (elwl-shm-buffer-object (car buffers)))
             (elwl-surface-damage surface 0 0 width height)
             (elwl-surface-commit surface)
+            (elwl-shm-buffer-submit (car buffers))
             (setq scheduler
                   (elwl-frame-start
                    surface
@@ -113,6 +114,7 @@
                           surface (elwl-shm-buffer-object buffer))
                          (elwl-surface-damage surface 0 0 width height)
                          (elwl-surface-commit surface)
+                         (elwl-shm-buffer-submit buffer)
                          (cl-incf frames))))))
             ;; The first frame request needs a commit to become effective.
             (elwl-surface-commit surface)

@@ -139,8 +139,11 @@
                          (pool (elwl-shm-create-pool shm (* 16 16 4)))
                          (buffer (elwl-shm-pool-create-buffer pool 16 16)))
                     (should (elwl-shm-buffer-free-p buffer))
+                    (should-error (elwl-shm-buffer-submit buffer))
                     (should (eq (elwl-shm-acquire-buffer pool 16 16)
                                 buffer))
+                    (should (elwl-shm-buffer-leased-p buffer))
+                    (should-error (elwl-shm-buffer-acquire buffer))
                     (should (elwl-shm-buffer-busy-p buffer))
                     (elwl-shm-buffer-fill buffer #x80ff0000)
                     (should (= (file-attribute-size
@@ -150,11 +153,14 @@
                                          (elwl-shm-buffer-object buffer))
                     (elwl-surface-damage surface 0 0 16 16)
                     (elwl-surface-commit surface)
+                    (elwl-shm-buffer-submit buffer)
+                    (should (elwl-shm-buffer-in-flight-p buffer))
                     (should (elwl-w3-test--dispatch-until
                              connection
                              (lambda ()
-                               (not (elwl-shm-buffer-busy-p buffer)))
+                               (elwl-shm-buffer-free-p buffer))
                              2))
+                    (should (elwl-shm-buffer-free-p buffer))
                     (let ((pools (elwl-w3-test--records-of-kind
                                   result-path "pool"))
                           (buffers (elwl-w3-test--records-of-kind
@@ -247,15 +253,17 @@
                     (elwl-layer-surface-ack-configure layer serial)
                     (let* ((pool (elwl-shm-create-pool shm (* 200 50 4)))
                            (buffer (elwl-shm-pool-create-buffer pool 200 50)))
+                      (elwl-shm-buffer-acquire buffer)
                       (elwl-shm-buffer-fill buffer #x8000ff00)
                       (elwl-surface-attach surface
                                            (elwl-shm-buffer-object buffer))
                       (elwl-surface-damage surface 0 0 200 50)
                       (elwl-surface-commit surface)
+                      (elwl-shm-buffer-submit buffer)
                       (should (elwl-w3-test--dispatch-until
                                connection
                                (lambda ()
-                                 (not (elwl-shm-buffer-busy-p buffer)))
+                                 (elwl-shm-buffer-free-p buffer))
                                2))
                       (elwl-shm-buffer-destroy buffer)
                       (elwl-shm-pool-destroy pool))
@@ -400,9 +408,9 @@
   (let* ((file (make-temp-file "elwl-shm-write-" nil ".data"))
          (pool (elwl-shm-pool--make :file file :size 16))
          (b1 (elwl-shm-buffer--make
-              :pool pool :offset 0 :width 2 :height 1 :stride 8 :busy nil))
+              :pool pool :offset 0 :width 2 :height 1 :stride 8 :state 'free))
          (b2 (elwl-shm-buffer--make
-              :pool pool :offset 8 :width 2 :height 1 :stride 8 :busy nil)))
+              :pool pool :offset 8 :width 2 :height 1 :stride 8 :state 'free)))
     (unwind-protect
         (progn
           (let ((coding-system-for-write 'binary))

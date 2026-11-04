@@ -154,7 +154,7 @@ The scheduler keeps at most one outstanding `wl_surface.frame` callback per
 surface, coalesces redraw requests, and calls the render function once per
 compositor frame.  The render function must call `elwl-frame-request` before
 its `wl_surface.commit`; it is responsible for buffer selection and for
-respecting `elwl-shm-buffer-busy-p`.  This is compositor frame scheduling, not
+respecting `elwl-shm-buffer-free-p`/`elwl-shm-buffer-busy-p`.  This is compositor frame scheduling, not
 Emacs redisplay.
 
 * Connection example

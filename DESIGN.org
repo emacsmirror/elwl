@@ -331,8 +331,8 @@ focus, grabs, and text input are not just another protocol module.
   queued fd handles.
 - Buffer release and =wl_surface.frame= callbacks.
 - =elwl-shm.el=: temp-file-backed pools and buffers, release tracking,
-  offset-aware arbitrary pixel writes, solid fill, buffer lease/free state,
-  cleanup.
+  offset-aware arbitrary pixel writes, solid fill, explicit free/leased/
+  in-flight buffer state, cleanup.
 - =elwl-surface.el=: compositor/surface helpers and frame callbacks.
 - =elwl-frame.el=: per-surface frame scheduler; one outstanding callback,
   coalesced redraw requests, compositor-clock animation, explicit stop.

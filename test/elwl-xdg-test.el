@@ -139,15 +139,17 @@
                                    '(800 . 600)))
                     (let* ((pool (elwl-shm-create-pool shm (* 640 480 4)))
                            (buffer (elwl-shm-pool-create-buffer pool 640 480)))
+                      (elwl-shm-buffer-acquire buffer)
                       (elwl-shm-buffer-fill buffer #x8000ff00)
                       (elwl-surface-attach surface
                                            (elwl-shm-buffer-object buffer))
                       (elwl-surface-damage surface 0 0 640 480)
                       (elwl-surface-commit surface)
+                      (elwl-shm-buffer-submit buffer)
                       (should (elwl-xdg-test--dispatch-until
                                connection
                                (lambda ()
-                                 (not (elwl-shm-buffer-busy-p buffer)))
+                                 (elwl-shm-buffer-free-p buffer))
                                2))
                       (elwl-shm-buffer-destroy buffer)
                       (elwl-shm-pool-destroy pool))
@@ -237,15 +239,17 @@
                                          shm (* 640 480 4)))
                            (parent-buffer (elwl-shm-pool-create-buffer
                                            parent-pool 640 480)))
+                      (elwl-shm-buffer-acquire parent-buffer)
                       (elwl-surface-attach parent-surface
                                            (elwl-shm-buffer-object
                                             parent-buffer))
                       (elwl-surface-damage parent-surface 0 0 640 480)
                       (elwl-surface-commit parent-surface)
+                      (elwl-shm-buffer-submit parent-buffer)
                       (elwl-xdg-test--dispatch-until
                        connection
                        (lambda ()
-                         (not (elwl-shm-buffer-busy-p parent-buffer)))
+                         (elwl-shm-buffer-free-p parent-buffer))
                        2)
                       (let* ((positioner (elwl-xdg-create-positioner wm)))
                         (elwl-xdg-positioner-set-size positioner 100 50)
@@ -282,16 +286,17 @@
                                               shm (* 100 50 4)))
                                  (popup-buffer (elwl-shm-pool-create-buffer
                                                 popup-pool 100 50)))
+                            (elwl-shm-buffer-acquire popup-buffer)
                             (elwl-surface-attach popup-surface
                                                  (elwl-shm-buffer-object
                                                   popup-buffer))
                             (elwl-surface-damage popup-surface 0 0 100 50)
                             (elwl-surface-commit popup-surface)
+                            (elwl-shm-buffer-submit popup-buffer)
                             (elwl-xdg-test--dispatch-until
                              connection
                              (lambda ()
-                               (not (elwl-shm-buffer-busy-p
-                                     popup-buffer)))
+                               (elwl-shm-buffer-free-p popup-buffer))
                              2)
                             (elwl-input-policy-grab-popup
                              policy popup seat 7)

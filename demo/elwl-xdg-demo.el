@@ -76,10 +76,12 @@
                              (elwl-xdg-toplevel-capabilities toplevel)))
               (setq pool (elwl-shm-create-pool shm (* width height 4)))
               (setq buffer (elwl-shm-pool-create-buffer pool width height))
+              (elwl-shm-buffer-acquire buffer)
               (elwl-shm-buffer-fill buffer elwl-xdg-demo-color)
               (elwl-surface-attach surface (elwl-shm-buffer-object buffer))
               (elwl-surface-damage surface 0 0 width height)
               (elwl-surface-commit surface)
+              (elwl-shm-buffer-submit buffer)
               (elwl-xdg-demo--pump
                connection
                (lambda () (not (elwl-shm-buffer-busy-p buffer)))
