@@ -88,9 +88,7 @@
                   (cl-loop for pool in pools
                            collect (elwl-shm-pool-create-buffer
                                     pool width height)))
-            ;; Fresh buffers start busy in the current shm API; the second has
-            ;; never been submitted, so make it available immediately.
-            (setf (elwl-shm-buffer-busy (cadr buffers)) nil)
+            (elwl-shm-buffer-acquire (car buffers))
             (elwl-surface-attach surface
                                  (elwl-shm-buffer-object (car buffers)))
             (elwl-surface-damage surface 0 0 width height)
@@ -105,10 +103,10 @@
                      (let ((buffer
                             (cl-find-if
                              (lambda (candidate)
-                               (not (elwl-shm-buffer-busy-p candidate)))
+                               (elwl-shm-buffer-free-p candidate))
                              buffers)))
                        (when buffer
-                         (setf (elwl-shm-buffer-busy buffer) t)
+                         (elwl-shm-buffer-acquire buffer)
                          (elwl-shm-buffer-fill buffer
                                                (elwl-frame-demo--color frames))
                          (elwl-surface-attach

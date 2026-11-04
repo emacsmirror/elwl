@@ -23,7 +23,8 @@
   (object nil :read-only t)
   (file nil :type string :read-only t)
   (size 0 :type integer :read-only t)
-  (fd nil :read-only t))
+  (fd nil :read-only t)
+  (buffers nil))
 
 (cl-defstruct (elwl-shm-buffer (:constructor elwl-shm-buffer--make)
                                (:copier nil))
@@ -35,7 +36,7 @@
   (height 0 :type integer :read-only t)
   (stride 0 :type integer :read-only t)
   (format 'argb8888 :read-only t)
-  (busy t))
+  (busy nil))
 
 (defun elwl-shm--create-file (size)
   "Create a zero-filled temp file of SIZE bytes and return its path."
@@ -81,7 +82,7 @@ Return an `elwl-shm-pool'.  The temporary file is deleted by
 (defun elwl-shm-pool-create-buffer (pool width height &optional format offset)
   "Create a wl_buffer on POOL.
 WIDTH and HEIGHT are in pixels; FORMAT defaults to `argb8888'; OFFSET
-defaults to zero.  Return an `elwl-shm-buffer', initially busy."
+defaults to zero.  Return an `elwl-shm-buffer', initially free."
   (unless (and (integerp width) (> width 0)
                (integerp height) (> height 0))
     (error "Invalid buffer size %Sx%S" width height))
@@ -104,7 +105,7 @@ defaults to zero.  Return an `elwl-shm-buffer', initially busy."
                     :height height
                     :stride stride
                     :format format
-                    :busy t)))
+                    :busy nil)))
       (elwl-request pool-object 'create-buffer
                     (list (cons 'id object)
                           (cons 'offset offset)
@@ -116,7 +117,40 @@ defaults to zero.  Return an `elwl-shm-buffer', initially busy."
        object 'release
        (lambda (_object _arguments)
          (setf (elwl-shm-buffer-busy buffer) nil)))
+      (push buffer (elwl-shm-pool-buffers pool))
       buffer)))
+
+(defun elwl-shm-buffer-free-p (buffer)
+  "Return non-nil when BUFFER is not owned by the compositor."
+  (not (elwl-shm-buffer-busy buffer)))
+
+(defun elwl-shm-buffer-release-p (buffer)
+  "Alias for `elwl-shm-buffer-free-p'."
+  (elwl-shm-buffer-free-p buffer))
+
+(defun elwl-shm-buffer-acquire (buffer)
+  "Mark BUFFER busy and return it."
+  (setf (elwl-shm-buffer-busy buffer) t)
+  buffer)
+
+(defun elwl-shm-acquire-buffer (pool width height &optional format offset)
+  "Return a free matching buffer from POOL, creating one if needed.
+The returned buffer is marked busy.  FORMAT defaults to `argb8888'; OFFSET
+defaults to zero."
+  (let* ((format (or format 'argb8888))
+         (offset (or offset 0))
+         (buffer (cl-find-if
+                  (lambda (candidate)
+                    (and (elwl-shm-buffer-free-p candidate)
+                         (= (elwl-shm-buffer-width candidate) width)
+                         (= (elwl-shm-buffer-height candidate) height)
+                         (eq (elwl-shm-buffer-format candidate) format)
+                         (= (elwl-shm-buffer-offset candidate) offset)))
+                  (elwl-shm-pool-buffers pool))))
+    (unless buffer
+      (setq buffer (elwl-shm-pool-create-buffer
+                    pool width height format offset)))
+    (elwl-shm-buffer-acquire buffer)))
 
 (defun elwl-shm-buffer-write (buffer data &optional offset)
   "Write DATA into BUFFER at OFFSET bytes relative to its region.
@@ -186,6 +220,10 @@ The pixel bytes are written in little-endian BGRA order, matching the
   "Destroy BUFFER's wl_buffer and mark it no longer busy."
   (when (elwl-shm-buffer-p buffer)
     (setf (elwl-shm-buffer-busy buffer) nil)
+    (let ((pool (elwl-shm-buffer-pool buffer)))
+      (when pool
+        (setf (elwl-shm-pool-buffers pool)
+              (delq buffer (elwl-shm-pool-buffers pool)))))
     (elwl-object-destroy (elwl-shm-buffer-object buffer)))
   nil)
 

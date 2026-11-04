@@ -121,6 +121,11 @@ signaling from a timer callback.
 - Helper-created child objects inherit their parent object's version.
 - The layer-shell test suite covers a width-0 top/left/right bar, compositor
   supplied width, and a reconfigure/resize cycle.
+- Buffers have a lease/free API: new buffers are free,
+  `(elwl-shm-acquire-buffer POOL WIDTH HEIGHT ...)` returns and marks a matching
+  buffer busy, `elwl-shm-buffer-acquire` marks an existing buffer busy,
+  `elwl-shm-buffer-free-p`/`elwl-shm-buffer-release-p` test availability, and
+  `wl_buffer.release` clears it.  Clients must not write a busy buffer.
 
 * Frame scheduler
 

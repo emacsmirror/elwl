@@ -138,6 +138,9 @@
                          (surface (elwl-compositor-create-surface compositor))
                          (pool (elwl-shm-create-pool shm (* 16 16 4)))
                          (buffer (elwl-shm-pool-create-buffer pool 16 16)))
+                    (should (elwl-shm-buffer-free-p buffer))
+                    (should (eq (elwl-shm-acquire-buffer pool 16 16)
+                                buffer))
                     (should (elwl-shm-buffer-busy-p buffer))
                     (elwl-shm-buffer-fill buffer #x80ff0000)
                     (should (= (file-attribute-size
