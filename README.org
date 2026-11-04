@@ -105,6 +105,23 @@ command loop:
 argument to `elwl-start`.  Transport/protocol errors stop the timer instead of
 signaling from a timer callback.
 
+* Slothbar-oriented APIs
+
+- `(elwl-shm-buffer-write BUFFER DATA &optional OFFSET)` writes a unibyte
+  `stride*height` pixel block at `OFFSET` relative to the buffer's pool region.
+  Writes are read-modify-write, so buffers sharing a pool are not clobbered.
+  `elwl-shm-buffer-fill` is implemented on top of it.
+- `(elwl-registry-bind-global REGISTRY GLOBAL &optional VERSION)` binds a
+  specific global plist; `(elwl-registry-find-all ...)` enumerates matches.
+- `(elwl-output-bind-global ...)`, `(elwl-output-bind-all ...)`, and
+  `elwl-output-list` handle multi-output setups.
+- `(elwl-surface-set-buffer-scale SURFACE SCALE)` requires surface v3+.
+  Buffer dimensions are logical dimensions times scale; damage remains in
+  surface coordinates.
+- Helper-created child objects inherit their parent object's version.
+- The layer-shell test suite covers a width-0 top/left/right bar, compositor
+  supplied width, and a reconfigure/resize cycle.
+
 * Frame scheduler
 
 `elwl-frame.el` schedules rendering on the compositor's frame clock:
@@ -157,9 +174,9 @@ Emacs redisplay.
 maak test
 #+end_src
 
-There are 38 ERT tests: 12 protocol/wire, 8 connection/registry, 8
+There are 42 ERT tests: 12 protocol/wire, 8 connection/registry, 11
 lifecycle/shm/frame-scheduling/layer-shell, 3 xdg toplevel/positioner/popup,
-4 input/output, and 3 translation/focus/grab/injection tests.  The connection, W3, and
+5 input/output, and 3 translation/focus/grab/injection tests.  The connection, W3, and
 xdg tests use the Python fixture server and therefore need the `fd-fairy`
 module.  By default `maak` looks for it in
 `../process-send-message`; override with `ELWL_FD_FAIRY_DIR` or `FD_FAIRY_MODULE`:

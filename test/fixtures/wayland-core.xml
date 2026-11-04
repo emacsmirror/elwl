@@ -153,6 +153,12 @@
       <arg name="button" type="uint"/>
       <arg name="state" type="uint" enum="wl_pointer.button_state"/>
     </request>
+    <request name="layer_configure">
+      <arg name="layer_surface" type="object" interface="zwlr_layer_surface_v1"/>
+      <arg name="serial" type="uint"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </request>
   </interface>
 
   <interface name="zwlr_layer_shell_v1" version="5">

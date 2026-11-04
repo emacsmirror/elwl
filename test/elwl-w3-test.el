@@ -450,5 +450,68 @@
               (elwl-disconnect connection))))
       (delete-directory directory t))))
 
+
+(ert-deftest elwl-layer-shell-full-width-reconfigure ()
+  "Width-0 anchored bar receives configure width and a resize cycle."
+  (let* ((directory (make-temp-file "elwl-bar-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "records.jsonl" directory)))
+    (unwind-protect
+        (elwl-w3-test--with-server socket-path result-path
+          (let ((connection (elwl-w3-test--connect socket-path)))
+            (unwind-protect
+                (let* ((registry (elwl-get-registry connection)))
+                  (elwl-roundtrip connection)
+                  (let* ((compositor (elwl-registry-bind
+                                      registry 'wl-compositor 4))
+                         (shm (elwl-registry-bind registry 'wl-shm 1))
+                         (shell (elwl-layer-shell-bind registry 5))
+                         (surface (elwl-compositor-create-surface compositor))
+                         (layer (elwl-layer-shell-create
+                                 shell surface :layer 'top
+                                 :namespace "elwl-bar"))
+                         (test-object (elwl-registry-bind
+                                       registry 'wl-test 1))
+                         (configure nil)
+                         (serial nil))
+                    (elwl-object-add-listener
+                     layer 'configure
+                     (lambda (_object arguments)
+                       (setq configure arguments
+                             serial (alist-get 'serial arguments))))
+                    (elwl-layer-surface-set-size layer 0 30)
+                    (elwl-layer-surface-set-anchor layer '(top left right))
+                    (elwl-layer-surface-set-exclusive-zone layer 30)
+                    (elwl-surface-commit surface)
+                    (should (elwl-w3-test--dispatch-until
+                             connection (lambda () configure) 2))
+                    (should (= (alist-get 'width configure) 800))
+                    (should (= (alist-get 'height configure) 30))
+                    (elwl-layer-surface-ack-configure layer serial)
+                    (setq configure nil)
+                    (elwl-request test-object 'layer-configure
+                                  (list (cons 'layer-surface layer)
+                                        (cons 'serial 43)
+                                        (cons 'width 640)
+                                        (cons 'height 30)))
+                    (should (elwl-w3-test--dispatch-until
+                             connection
+                             (lambda ()
+                               (and configure (= serial 43)))
+                             2))
+                    (should (= (alist-get 'width configure) 640))
+                    (elwl-layer-surface-ack-configure layer serial)
+                    (let ((anchors (elwl-w3-test--records-of-kind
+                                    result-path "layer_anchor"))
+                          (sizes (elwl-w3-test--records-of-kind
+                                  result-path "layer_size"))
+                          (reconfig (elwl-w3-test--records-of-kind
+                                     result-path "layer_reconfigure")))
+                      (should (= (alist-get 'anchor (car anchors)) 13))
+                      (should (= (alist-get 'width (car sizes)) 0))
+                      (should (= (alist-get 'serial (car reconfig)) 43)))))
+              (elwl-disconnect connection))))
+      (delete-directory directory t))))
+
 (provide 'elwl-w3-test)
 ;;; elwl-w3-test.el ends here

@@ -35,6 +35,7 @@ GLOBALS = [
     (5, "xdg_wm_base", 7),
     (6, "wl_seat", 9),
     (7, "wl_output", 4),
+    (8, "wl_output", 4),
 ]
 
 
@@ -141,7 +142,7 @@ def main() -> int:
 
     def configure_layer_surface(layer_id: int) -> None:
         state = layer_surfaces[layer_id]
-        width = state.get("width") or 100
+        width = state.get("width") or 800
         height = state.get("height") or 50
         event(layer_id, 0,
               struct.pack("<III", 42, width, height))
@@ -293,6 +294,19 @@ def main() -> int:
             event(pointer_id, 1, struct.pack("<II", serial, surface_id))
             record("test_ptr_leave", pointer=pointer_id,
                    surface=surface_id, serial=serial)
+            return
+
+        if test_id is not None and object_id == test_id and opcode == 10:
+            # wl_test.layer_configure
+            layer_id = u32(body, 0)
+            serial = u32(body, 4)
+            width = u32(body, 8)
+            height = u32(body, 12)
+            if layer_id in layer_surfaces:
+                event(layer_id, 0, struct.pack("<III", serial, width, height))
+                layer_surfaces[layer_id]["configured"] = True
+                record("layer_reconfigure", id=layer_id, serial=serial,
+                       width=width, height=height)
             return
 
         if test_id is not None and object_id == test_id and opcode == 9:

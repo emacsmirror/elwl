@@ -335,12 +335,15 @@ focus, grabs, and text input are not just another protocol module.
 - =elwl-surface.el=: compositor/surface helpers and frame callbacks.
 - =elwl-frame.el=: per-surface frame scheduler; one outstanding callback,
   coalesced redraw requests, compositor-clock animation, explicit stop.
+- Multi-output binding (=elwl-registry-bind-global=, =elwl-output-bind-all=),
+  parent-version inheritance, =wl_surface.set_buffer_scale=, and a width-0
+  layer-bar reconfigure test.
 - =elwl-layer-shell.el=: wlr-layer-shell-unstable-v1 bind, get-layer-surface,
   size/anchor/margin/exclusive-zone/keyboard-interactivity/set-layer/
   ack-configure/destroy.  The protocol XML is vendored under =protocols/=.
 - Fixture-server coverage for the layer-shell configure/ack/commit sequence,
   buffer release, frame scheduling, global_remove, and disconnect cleanup.
-  Eight ERT tests in =test/elwl-w3-test.el=.
+  Eleven ERT tests in =test/elwl-w3-test.el=.
 - Live layer-shell smoke test in =demo/elwl-layer-shell-demo.el= (task
   =maak demo-layer-shell=) verified configure/ack/commit against the running
   sway compositor.  A mapped layer surface may keep its only buffer referenced,
