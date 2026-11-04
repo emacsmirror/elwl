@@ -88,8 +88,56 @@
                              (if (elwl-shm-buffer-busy-p buffer)
                                  "no (normal while mapped)"
                                "yes")))
-              (elwl-xdg-demo--pump connection (lambda () nil)
-                                   elwl-xdg-demo-seconds)
+              ;; Positioner + popup child, parented to the mapped toplevel.
+              (let* ((positioner (elwl-xdg-create-positioner wm))
+                     (popup-surface
+                      (elwl-compositor-create-surface compositor))
+                     (popup (elwl-xdg-create-popup
+                             wm popup-surface toplevel positioner))
+                     (popup-pool nil)
+                     (popup-buffer nil))
+                (elwl-xdg-positioner-set-size positioner 120 60)
+                (elwl-xdg-positioner-set-anchor-rect positioner 0 0 32 32)
+                (elwl-xdg-positioner-set-anchor positioner 'bottom-right)
+                (elwl-xdg-positioner-set-gravity positioner 'bottom-right)
+                (elwl-xdg-positioner-set-constraint-adjustment
+                 positioner '(slide-x slide-y))
+                (elwl-xdg-positioner-set-offset positioner 4 4)
+                (elwl-xdg-positioner-set-reactive positioner)
+                (elwl-xdg-positioner-set-parent-size positioner width height)
+                (elwl-surface-commit popup-surface)
+                (unless (elwl-xdg-demo--pump
+                         connection
+                         (lambda () (elwl-xdg-popup-configured-p popup))
+                         5)
+                  (error "Timed out waiting for popup configure"))
+                (let ((popup-width (or (elwl-xdg-popup-width popup) 120))
+                      (popup-height (or (elwl-xdg-popup-height popup) 60)))
+                  (when (or (zerop popup-width) (zerop popup-height))
+                    (setq popup-width 120
+                          popup-height 60))
+                  (princ (format "popup: x=%s y=%s width=%s height=%s\n"
+                                 (elwl-xdg-popup-x popup)
+                                 (elwl-xdg-popup-y popup)
+                                 popup-width popup-height))
+                  (setq popup-pool
+                        (elwl-shm-create-pool shm (* popup-width popup-height 4)))
+                  (setq popup-buffer
+                        (elwl-shm-pool-create-buffer
+                         popup-pool popup-width popup-height))
+                  (elwl-shm-buffer-fill popup-buffer #x80ff0000)
+                  (elwl-surface-attach popup-surface
+                                       (elwl-shm-buffer-object popup-buffer))
+                  (elwl-surface-damage popup-surface 0 0
+                                       popup-width popup-height)
+                  (elwl-surface-commit popup-surface)
+                  (elwl-xdg-demo--pump connection (lambda () nil)
+                                       elwl-xdg-demo-seconds)
+                  (elwl-shm-buffer-destroy popup-buffer)
+                  (elwl-shm-pool-destroy popup-pool))
+                (elwl-xdg-popup-destroy popup)
+                (elwl-xdg-positioner-destroy positioner)
+                (elwl-surface-destroy popup-surface))
               (elwl-shm-buffer-destroy buffer)
               (elwl-shm-pool-destroy pool))
             (elwl-xdg-toplevel-destroy toplevel)

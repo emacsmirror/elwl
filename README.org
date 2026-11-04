@@ -11,8 +11,8 @@ W0 parses Wayland protocol XML into plain data and provides a tested wire
 codec.  W1 adds connections, objects, dispatch, `wl_display.sync` roundtrips,
 the registry, binding globals, `delete_id`, and protocol/transport errors.
 W3 adds object invalidation/cleanup, buffer release and frame callbacks,
-shm pools/buffers, surface helpers, wlr-layer-shell, and xdg-shell/toplevel.
-xdg-positioner/xdg-popup support is still pending.
+shm pools/buffers, surface helpers, wlr-layer-shell, xdg-shell/toplevel, and
+xdg-positioner/xdg-popup.
 
 * Layout
 
@@ -27,7 +27,7 @@ xdg-positioner/xdg-popup support is still pending.
 | =elwl-surface.el= | wl_compositor/wl_surface helpers and frame callbacks |
 | =elwl-shm.el= | wl_shm pools, buffers, release tracking, temp-file backing |
 | =elwl-layer-shell.el= | wlr-layer-shell bind/create/configure helpers |
-| =elwl-xdg.el= | xdg_wm_base/xdg_surface/xdg_toplevel helpers |
+| =elwl-xdg.el= | xdg_wm_base, xdg_surface, xdg_toplevel, positioner, popup helpers |
 | =protocols/wayland.xml= | Vendored core Wayland protocol |
 | =protocols/wlr-layer-shell-unstable-v1.xml= | Vendored layer-shell protocol |
 | =protocols/xdg-shell.xml= | Vendored stable xdg-shell protocol |
@@ -37,9 +37,9 @@ xdg-positioner/xdg-popup support is still pending.
 | =test/elwl-protocol-test.el= | ERT tests for parsing and wire bytes |
 | =test/elwl-connection-test.el= | ERT tests for connection/registry/roundtrip |
 | =test/elwl-w3-test.el= | ERT tests for lifecycle, shm, frame callbacks, layer shell |
-| =test/elwl-xdg-test.el= | ERT tests for xdg-shell/toplevel |
+| =test/elwl-xdg-test.el= | ERT tests for xdg toplevel, positioner, and popup |
 | =demo/elwl-layer-shell-demo.el= | Live layer-shell configure/commit smoke test |
-| =demo/elwl-xdg-demo.el= | Live xdg-toplevel configure/commit smoke test |
+| =demo/elwl-xdg-demo.el= | Live xdg toplevel + popup smoke test |
 | =scripts/checkdoc.el= | Batch checkdoc runner |
 | =scripts/package-lint.el= | Batch package-lint runner |
 | =maak.scm= | =maak compile= / =maak test= / =maak checkdoc= / =maak package-lint= |
@@ -102,8 +102,8 @@ xdg-positioner/xdg-popup support is still pending.
 maak test
 #+end_src
 
-There are 28 ERT tests: 12 protocol/wire, 7 connection/registry, 7
-lifecycle/shm/layer-shell, and 2 xdg-toplevel tests.  The connection, W3, and
+There are 29 ERT tests: 12 protocol/wire, 7 connection/registry, 7
+lifecycle/shm/layer-shell, and 3 xdg toplevel/positioner/popup tests.  The connection, W3, and
 xdg tests use the Python fixture server and therefore need the `fd-fairy`
 module.  By default `maak` looks for it in
 `../process-send-message`; override with `ELWL_FD_FAIRY_DIR` or `FD_FAIRY_MODULE`:
@@ -133,7 +133,8 @@ packs `wl_shm_pool.create_buffer` with the qualified `wl_shm.format` enum.
 W3 covers the layer-shell configure/ack/commit sequence with a buffer, plus
 buffer release and frame callbacks, against the fixture server.  The xdg suite
 covers ping/pong, xdg_surface configure/ack, toplevel width/height/states,
-configure bounds, wm capabilities, metadata requests, shm commit, and close.
+configure bounds, wm capabilities, metadata requests, shm commit, close,
+positioner configuration, popup configure/ack, repositioning, and popup_done.
 
 * Live layer-shell smoke test
 
@@ -160,13 +161,15 @@ buffer release observed: no (normal while mapped)
 maak demo-xdg
 #+end_src
 
-This creates a normal 320x200 xdg toplevel with an shm buffer, handles
-configure/ack, keeps it visible until =ELWL_DEMO_SECONDS= expires, and cleans
-up.  Verified against the running compositor:
+This creates a normal xdg toplevel with an shm buffer, handles configure/ack,
+then creates an xdg_positioner and an xdg_popup parented to the toplevel.  It
+keeps both visible until =ELWL_DEMO_SECONDS= expires, and cleans up.  Verified
+against the running compositor:
 
 #+begin_example
 configure: width=2560 height=1398 states=(maximized activated) caps=(maximize fullscreen minimize)
 buffer release observed: no (normal while mapped)
+popup: x=0 y=0 width=120 height=60
 #+end_example
 
 * Dependency on fd-fairy
@@ -191,6 +194,7 @@ During development, point `load-path` at the module repository and set
   interactivity/set-layer/ack-configure/destroy).  It is not part of core
   Wayland; the XML is vendored under =protocols/=.
 - The xdg module covers xdg_wm_base (including automatic ping/pong),
-  xdg_surface configure/ack, and xdg_toplevel metadata/state/close.  Popups
-  and positioners are not implemented yet.
+  xdg_surface configure/ack, xdg_toplevel metadata/state/close, and
+  xdg positioners/popups (configure, ack, reposition, popup_done).  Popup
+  grabs are available but require a wl_seat object from a later input module.
 - The license is GPLv3; see =COPYING=.

@@ -205,6 +205,177 @@
               (elwl-disconnect connection))))
       (delete-directory directory t))))
 
+(ert-deftest elwl-xdg-popup-and-positioner ()
+  "Create a positioner and popup, configure/ack, reposition, and dismiss."
+  (let* ((directory (make-temp-file "elwl-xdg-popup-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "records.jsonl" directory)))
+    (unwind-protect
+        (elwl-xdg-test--with-server socket-path result-path
+          (let ((connection (elwl-xdg-test--connect socket-path)))
+            (unwind-protect
+                (let* ((registry (elwl-get-registry connection)))
+                  (elwl-roundtrip connection)
+                  (let* ((compositor (elwl-registry-bind
+                                      registry 'wl-compositor 4))
+                         (shm (elwl-registry-bind registry 'wl-shm 1))
+                         (wm (elwl-xdg-shell-bind registry 7))
+                         (parent-surface (elwl-compositor-create-surface
+                                          compositor))
+                         (parent (elwl-xdg-create-toplevel
+                                  wm parent-surface :title "Parent")))
+                    (elwl-surface-commit parent-surface)
+                    (should (elwl-xdg-test--dispatch-until
+                             connection
+                             (lambda ()
+                               (elwl-xdg-toplevel-configured-p parent))
+                             2))
+                    (let* ((parent-pool (elwl-shm-create-pool
+                                         shm (* 640 480 4)))
+                           (parent-buffer (elwl-shm-pool-create-buffer
+                                           parent-pool 640 480)))
+                      (elwl-surface-attach parent-surface
+                                           (elwl-shm-buffer-object
+                                            parent-buffer))
+                      (elwl-surface-damage parent-surface 0 0 640 480)
+                      (elwl-surface-commit parent-surface)
+                      (elwl-xdg-test--dispatch-until
+                       connection
+                       (lambda ()
+                         (not (elwl-shm-buffer-busy-p parent-buffer)))
+                       2)
+                      (let* ((positioner (elwl-xdg-create-positioner wm)))
+                        (elwl-xdg-positioner-set-size positioner 100 50)
+                        (elwl-xdg-positioner-set-anchor-rect
+                         positioner 0 0 32 32)
+                        (elwl-xdg-positioner-set-anchor positioner
+                                                        'bottom-right)
+                        (elwl-xdg-positioner-set-gravity positioner
+                                                         'bottom-right)
+                        (elwl-xdg-positioner-set-constraint-adjustment
+                         positioner '(slide-x slide-y))
+                        (elwl-xdg-positioner-set-offset positioner 4 4)
+                        (elwl-xdg-positioner-set-reactive positioner)
+                        (elwl-xdg-positioner-set-parent-size
+                         positioner 640 480)
+                        (elwl-xdg-positioner-set-parent-configure
+                         positioner 99)
+                        (let* ((popup-surface
+                                (elwl-compositor-create-surface compositor))
+                               (popup (elwl-xdg-create-popup
+                                       wm popup-surface parent positioner)))
+                          (elwl-surface-commit popup-surface)
+                          (should (elwl-xdg-test--dispatch-until
+                                   connection
+                                   (lambda ()
+                                     (elwl-xdg-popup-configured-p popup))
+                                   2))
+                          (should (= (elwl-xdg-popup-x popup) 10))
+                          (should (= (elwl-xdg-popup-y popup) 20))
+                          (should (= (elwl-xdg-popup-width popup) 100))
+                          (should (= (elwl-xdg-popup-height popup) 50))
+                          (let* ((popup-pool (elwl-shm-create-pool
+                                              shm (* 100 50 4)))
+                                 (popup-buffer (elwl-shm-pool-create-buffer
+                                                popup-pool 100 50)))
+                            (elwl-surface-attach popup-surface
+                                                 (elwl-shm-buffer-object
+                                                  popup-buffer))
+                            (elwl-surface-damage popup-surface 0 0 100 50)
+                            (elwl-surface-commit popup-surface)
+                            (elwl-xdg-test--dispatch-until
+                             connection
+                             (lambda ()
+                               (not (elwl-shm-buffer-busy-p
+                                     popup-buffer)))
+                             2)
+                            (elwl-xdg-popup-reposition popup positioner 7)
+                            (should (elwl-xdg-test--dispatch-until
+                                     connection
+                                     (lambda ()
+                                       (equal (elwl-xdg-popup-reposition-token
+                                               popup)
+                                              7))
+                                     2))
+                            (let ((test-object
+                                   (elwl-registry-bind registry 'wl-test 1)))
+                              (elwl-request test-object 'popup-done
+                                            (list (cons 'popup
+                                                        (elwl-xdg-popup-object
+                                                         popup))))
+                              (should (elwl-xdg-test--dispatch-until
+                                       connection
+                                       (lambda ()
+                                         (elwl-xdg-popup-done-p popup))
+                                       2)))
+                            (elwl-shm-buffer-destroy popup-buffer)
+                            (elwl-shm-pool-destroy popup-pool))
+                          (elwl-xdg-popup-destroy popup)
+                          (elwl-surface-destroy popup-surface))
+                        (elwl-xdg-positioner-destroy positioner))
+                      (elwl-shm-buffer-destroy parent-buffer)
+                      (elwl-shm-pool-destroy parent-pool))
+                    (elwl-xdg-toplevel-destroy parent)
+                    (elwl-surface-destroy parent-surface)
+                    (let ((positioner-size
+                           (car (elwl-xdg-test--records-of-kind
+                                 result-path "xdg_positioner_size")))
+                          (anchor (car (elwl-xdg-test--records-of-kind
+                                        result-path "xdg_positioner_anchor")))
+                          (gravity (car (elwl-xdg-test--records-of-kind
+                                         result-path "xdg_positioner_gravity")))
+                          (constraint
+                           (car (elwl-xdg-test--records-of-kind
+                                 result-path "xdg_positioner_constraint")))
+                          (offset (car (elwl-xdg-test--records-of-kind
+                                        result-path "xdg_positioner_offset")))
+                          (parent-size
+                           (car (elwl-xdg-test--records-of-kind
+                                 result-path
+                                 "xdg_positioner_parent_size")))
+                          (parent-configure
+                           (car (elwl-xdg-test--records-of-kind
+                                 result-path
+                                 "xdg_positioner_parent_configure")))
+                          (popup-records
+                           (elwl-xdg-test--records-of-kind
+                            result-path "xdg_popup"))
+                          (configure
+                           (car (elwl-xdg-test--records-of-kind
+                                 result-path "xdg_popup_configure")))
+                          (reposition
+                           (car (elwl-xdg-test--records-of-kind
+                                 result-path "xdg_popup_reposition")))
+                          (done (car (elwl-xdg-test--records-of-kind
+                                      result-path "xdg_popup_done")))
+                          (acks (elwl-xdg-test--records-of-kind
+                                 result-path "xdg_ack")))
+                      (should (= (alist-get 'width positioner-size) 100))
+                      (should (= (alist-get 'height positioner-size) 50))
+                      (should (= (alist-get 'anchor anchor) 8))
+                      (should (= (alist-get 'gravity gravity) 8))
+                      (should (= (alist-get 'adjustment constraint) 3))
+                      (should (= (alist-get 'x offset) 4))
+                      (should (= (alist-get 'y offset) 4))
+                      (should (= (alist-get 'width parent-size) 640))
+                      (should (= (alist-get 'height parent-size) 480))
+                      (should (= (alist-get 'serial parent-configure) 99))
+                      (should (= (length popup-records) 1))
+                      (should (= (alist-get 'x configure) 10))
+                      (should (= (alist-get 'y configure) 20))
+                      (should (= (alist-get 'width configure) 100))
+                      (should (= (alist-get 'height configure) 50))
+                      (should (= (alist-get 'token reposition) 7))
+                      (should done)
+                      (should (seq-some (lambda (record)
+                                          (= (alist-get 'serial record) 101))
+                                        acks))
+                      (should (seq-some (lambda (record)
+                                          (= (alist-get 'serial record) 102))
+                                        acks)))))
+              (elwl-disconnect connection))))
+      (delete-directory directory t))))
+
 (ert-deftest elwl-xdg-vendored-protocol ()
   "The shipped xdg-shell XML parses and its core requests pack."
   (let* ((protocol (elwl-protocol-load-xdg-shell))

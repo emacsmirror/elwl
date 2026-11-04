@@ -102,6 +102,8 @@ def main() -> int:
     xdg_wm_id = None
     xdg_surfaces = {}
     xdg_toplevels = {}
+    xdg_positioners = {}
+    xdg_popups = {}
     pending_fds = []
 
     def record(kind: str, **fields) -> None:
@@ -193,11 +195,21 @@ def main() -> int:
                 record("xdg_close", id=toplevel_id)
             return
 
+        if test_id is not None and object_id == test_id and opcode == 3:
+            # wl_test.popup_done
+            popup_id = u32(body, 0)
+            if popup_id in xdg_popups:
+                event(popup_id, 1)
+                record("xdg_popup_done", id=popup_id)
+            return
+
         if xdg_wm_id is not None and object_id == xdg_wm_id:
             if opcode == 0:  # destroy
                 record("xdg_wm_destroy", id=object_id)
             elif opcode == 1:  # create_positioner
-                record("xdg_positioner", id=u32(body, 0))
+                positioner_id = u32(body, 0)
+                xdg_positioners[positioner_id] = {}
+                record("xdg_positioner", id=positioner_id)
             elif opcode == 2:  # get_xdg_surface
                 new_id = u32(body, 0)
                 surface_id = u32(body, 4)
@@ -205,6 +217,7 @@ def main() -> int:
                     "surface": surface_id,
                     "configured": False,
                     "toplevel": None,
+                    "popup": None,
                 }
                 if surface_id in surfaces:
                     surfaces[surface_id]["xdg_surface"] = new_id
@@ -223,7 +236,18 @@ def main() -> int:
                 xdg_toplevels[new_id] = {"xdg_surface": object_id}
                 record("xdg_toplevel", id=new_id, xdg_surface=object_id)
             elif opcode == 2:  # get_popup
-                record("xdg_popup", id=u32(body, 0))
+                popup_id = u32(body, 0)
+                parent_id = u32(body, 4)
+                positioner_id = u32(body, 8)
+                xdg_popups[popup_id] = {
+                    "xdg_surface": object_id,
+                    "parent": parent_id,
+                    "positioner": positioner_id,
+                    "configured": False,
+                }
+                state["popup"] = popup_id
+                record("xdg_popup", id=popup_id, parent=parent_id,
+                       positioner=positioner_id)
             elif opcode == 3:  # set_window_geometry
                 record("xdg_geometry", id=object_id,
                        x=s32(body, 0), y=s32(body, 4),
@@ -267,6 +291,57 @@ def main() -> int:
                 record("xdg_minimize", id=object_id)
             return
 
+        if object_id in xdg_positioners:
+            if opcode == 0:
+                record("xdg_positioner_destroy", id=object_id)
+            elif opcode == 1:
+                record("xdg_positioner_size", id=object_id,
+                       width=s32(body, 0), height=s32(body, 4))
+            elif opcode == 2:
+                record("xdg_positioner_anchor_rect", id=object_id,
+                       x=s32(body, 0), y=s32(body, 4),
+                       width=s32(body, 8), height=s32(body, 12))
+            elif opcode == 3:
+                record("xdg_positioner_anchor", id=object_id,
+                       anchor=u32(body, 0))
+            elif opcode == 4:
+                record("xdg_positioner_gravity", id=object_id,
+                       gravity=u32(body, 0))
+            elif opcode == 5:
+                record("xdg_positioner_constraint", id=object_id,
+                       adjustment=u32(body, 0))
+            elif opcode == 6:
+                record("xdg_positioner_offset", id=object_id,
+                       x=s32(body, 0), y=s32(body, 4))
+            elif opcode == 7:
+                record("xdg_positioner_reactive", id=object_id)
+            elif opcode == 8:
+                record("xdg_positioner_parent_size", id=object_id,
+                       width=s32(body, 0), height=s32(body, 4))
+            elif opcode == 9:
+                record("xdg_positioner_parent_configure", id=object_id,
+                       serial=u32(body, 0))
+            return
+
+        if object_id in xdg_popups:
+            state = xdg_popups[object_id]
+            if opcode == 0:
+                record("xdg_popup_destroy", id=object_id)
+            elif opcode == 1:
+                record("xdg_popup_grab", id=object_id,
+                       seat=u32(body, 0), serial=u32(body, 4))
+            elif opcode == 2:
+                positioner_id = u32(body, 0)
+                token = u32(body, 4)
+                record("xdg_popup_reposition", id=object_id,
+                       positioner=positioner_id, token=token)
+                event(object_id, 2, struct.pack("<I", token))
+                event(object_id, 0, struct.pack("<iiii", 10, 20, 100, 50))
+                xdg_id = state["xdg_surface"]
+                event(xdg_id, 0, struct.pack("<I", 102))
+                record("xdg_reconfigure", id=xdg_id, serial=102)
+            return
+
         if object_id == bound_ids.get("wl_compositor") and opcode == 0:
             new_id = u32(body, 0)
             surfaces[new_id] = {"buffer": None, "layer_surface": None}
@@ -297,8 +372,18 @@ def main() -> int:
                     configure_layer_surface(layer_id)
                 elif xdg_id is not None and not xdg_surfaces[xdg_id].get(
                         "configured"):
+                    popup_id = xdg_surfaces[xdg_id].get("popup")
                     toplevel_id = xdg_surfaces[xdg_id].get("toplevel")
-                    if toplevel_id is not None:
+                    if popup_id is not None:
+                        event(popup_id, 0, struct.pack("<iiii",
+                                                      10, 20, 100, 50))
+                        event(xdg_id, 0, struct.pack("<I", 101))
+                        xdg_surfaces[xdg_id]["configured"] = True
+                        xdg_popups[popup_id]["configured"] = True
+                        record("xdg_popup_configure", id=popup_id,
+                               xdg_surface=xdg_id, serial=101,
+                               x=10, y=20, width=100, height=50)
+                    elif toplevel_id is not None:
                         event(toplevel_id, 3, pack_array([1, 2, 3, 4]))
                         event(toplevel_id, 2, struct.pack("<ii", 800, 600))
                         event(toplevel_id, 0,

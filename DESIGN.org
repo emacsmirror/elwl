@@ -310,11 +310,13 @@ focus, grabs, and text input are not just another protocol module.
 - =wl_compositor=, =wl_surface=, =wl_shm=, =wl_shm_pool=, =wl_buffer=.
 - Temp-file shm pool; xdg toplevel; configure/ack/commit.
 - =elwl-xdg.el= covers =xdg_wm_base= ping/pong, =xdg_surface= configure/ack,
-  and =xdg_toplevel= metadata, state decoding, configure bounds, wm
-  capabilities, and close.
-- Fixture and ERT coverage in =test/elwl-xdg-test.el=; live toplevel smoke
-  test in =demo/elwl-xdg-demo.el= (task =maak demo-xdg=).
-- xdg-positioner/xdg-popup remain pending.
+  =xdg_toplevel= metadata/state/configure-bounds/wm-capabilities/close, and
+  =xdg_positioner=/=xdg_popup= setup, configure/ack, reposition, and
+  =popup_done=.
+- Fixture and ERT coverage in =test/elwl-xdg-test.el=; live toplevel+popup
+  smoke test in =demo/elwl-xdg-demo.el= (task =maak demo-xdg=).
+- Popup grabs are implemented at the request level; testing them properly
+  needs a =wl_seat= object from the W4 input module.
 - Reimplement the M3 demo and compare behavior with =examples/ewx=.
 
 ** W3 — Lifecycle and events (implemented)

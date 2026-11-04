@@ -25,8 +25,8 @@
 ;;
 ;; Current status: W3.  Protocol XML parsing, wire encoding, connections,
 ;; objects, dispatch, roundtrips, the registry, shm buffers, surface/frame
-;; callbacks, lifecycle cleanup, wlr-layer-shell, and xdg-shell/toplevel are
-;; implemented.
+;; callbacks, lifecycle cleanup, wlr-layer-shell, xdg-shell/toplevel, and
+;; xdg positioners/popups are implemented.
 
 ;;; Code:
 
