@@ -26,8 +26,8 @@
 ;; Current status: W3.  Protocol XML parsing, wire encoding, connections,
 ;; objects, dispatch, roundtrips, the registry, shm buffers, surface/frame
 ;; callbacks, lifecycle cleanup, wlr-layer-shell, xdg-shell/toplevel,
-;; xdg positioners/popups, and wl_seat/keyboard/pointer/output are
-;; implemented.  Emacs key/mouse event translation is still pending.
+;; xdg positioners/popups, wl_seat/keyboard/pointer/output, and the input
+;; translation/focus/grab policy are implemented.
 
 ;;; Code:
 
@@ -41,10 +41,12 @@
 (require 'elwl-layer-shell)
 (require 'elwl-xdg)
 (require 'elwl-input)
+(require 'elwl-xkb)
 (require 'elwl-output)
 (require 'elwl-keyboard)
 (require 'elwl-pointer)
 (require 'elwl-seat)
+(require 'elwl-input-policy)
 
 (provide 'elwl)
 ;;; elwl.el ends here

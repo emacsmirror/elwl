@@ -5,7 +5,7 @@
   #:use-module (srfi srfi-13)
   #:export (default all compile test
              test-protocol test-connection test-w3
-             test-xdg test-input
+             test-xdg test-input test-policy
              demo-xdg demo-layer-shell
              checkdoc package-lint check
              clean))
@@ -31,16 +31,19 @@
     "elwl-layer-shell.el"
     "elwl-xdg.el"
     "elwl-input.el"
+    "elwl-xkb.el"
     "elwl-output.el"
     "elwl-keyboard.el"
     "elwl-pointer.el"
-    "elwl-seat.el"))
+    "elwl-seat.el"
+    "elwl-input-policy.el"))
 (define source-args (string-join source-files " "))
 (define protocol-test "test/elwl-protocol-test.el")
 (define connection-test "test/elwl-connection-test.el")
 (define w3-test "test/elwl-w3-test.el")
 (define xdg-test "test/elwl-xdg-test.el")
 (define input-test "test/elwl-input-test.el")
+(define policy-test "test/elwl-input-policy-test.el")
 
 (define (compile)
   "Byte-compile the elwl sources.
@@ -90,6 +93,12 @@ The connection layer requires the fd-fairy module; ELWL_FD_FAIRY_DIR
   ($ (list (format #f "FD_FAIRY_MODULE=~a ~a -Q --batch -L . -L ~a -l ~a -f ert-run-tests-batch-and-exit"
                    fd-fairy-module emacs fd-fairy-dir input-test))))
 
+(define (test-policy)
+  "Run the input translation and focus/grab policy ERT suite."
+  (compile)
+  ($ (list (format #f "FD_FAIRY_MODULE=~a ~a -Q --batch -L . -L ~a -l ~a -f ert-run-tests-batch-and-exit"
+                   fd-fairy-module emacs fd-fairy-dir policy-test))))
+
 (define (test)
   "Run all ERT suites."
   (compile)
@@ -97,7 +106,8 @@ The connection layer requires the fd-fairy module; ELWL_FD_FAIRY_DIR
   (test-connection)
   (test-w3)
   (test-xdg)
-  (test-input))
+  (test-input)
+  (test-policy))
 
 (define (demo-xdg)
   "Run the live xdg-toplevel smoke test against WAYLAND_DISPLAY."

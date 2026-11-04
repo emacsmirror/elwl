@@ -354,8 +354,17 @@ focus, grabs, and text input are not just another protocol module.
   events.
 - =test/elwl-input-test.el= covers output metadata, seat capabilities/name,
   keymap fd handling, key state, and pointer events through the fixture.
-- Input translation into Emacs key/mouse events, focus policy, and grabs remain
-  a later design/implementation step.
+- =elwl-xkb.el= parses the keycode/symbol subset of the compositor keymap and
+  translates keycode + level + modifiers to an Emacs key sequence.
+- =elwl-input-policy.el= tracks keyboard/pointer focus, routes events to
+  per-surface handlers, and maintains a grab stack.  It can optionally push
+  translated keys onto =unread-command-events=.
+- Translation is deliberately small: multi-group keymaps, actions, compose,
+  layout switching, and full XKB semantics are out of scope.  Compositor-side
+  grabs still require the caller to issue xdg_popup.grab; the policy layer
+  mirrors that with =elwl-input-policy-grab=.
+- =test/elwl-input-policy-test.el= covers keycode/level/modifier translation
+  and focus/grab routing.
 
 ** W5 — Packaging
 

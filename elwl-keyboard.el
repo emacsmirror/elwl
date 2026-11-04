@@ -8,8 +8,8 @@
 
 ;; A typed wrapper around wl_keyboard.  It reads the descriptor-backed XKB
 ;; keymap when it arrives and records the latest key, modifier, and repeat
-;; state.  Key translation into Emacs events is intentionally left to a later
-;; layer; the raw serial, time, keycode, and state remain available.
+;; state.  `elwl-keyboard-translate-key' uses the small XKB parser in
+;; elwl-xkb.el; the raw serial, time, keycode, and state remain available.
 
 ;;; Code:
 
@@ -17,6 +17,7 @@
 (require 'elwl-connection)
 (require 'elwl-input)
 (require 'elwl-object)
+(require 'elwl-xkb)
 
 (cl-defstruct (elwl-keyboard (:constructor elwl-keyboard--make)
                              (:copier nil))
@@ -24,6 +25,7 @@
   (object nil :read-only t)
   (keymap nil)
   (keymap-format nil)
+  (keymap-table nil)
   (enter nil)
   (leave nil)
   (last-key nil)
@@ -42,8 +44,13 @@ Return an `elwl-keyboard'; listeners are already installed."
      (lambda (_object arguments)
        (setf (elwl-keyboard-keymap-format keyboard)
              (alist-get 'format arguments))
-       (setf (elwl-keyboard-keymap keyboard)
-             (elwl-input--read-fd (alist-get 'fd arguments)))))
+       (let ((text (elwl-input--read-fd (alist-get 'fd arguments))))
+         (setf (elwl-keyboard-keymap keyboard) text)
+         (setf (elwl-keyboard-keymap-table keyboard)
+               (when (and text
+                          (eq (elwl-keyboard-keymap-format keyboard)
+                              'xkb-v1))
+                 (ignore-errors (elwl-xkb-parse text)))))))
     (elwl-object-add-listener
      object 'enter
      (lambda (_object arguments)
@@ -69,6 +76,16 @@ Return an `elwl-keyboard'; listeners are already installed."
      (lambda (_object arguments)
        (setf (elwl-keyboard-repeat-info keyboard) arguments)))
     keyboard))
+
+(defun elwl-keyboard-translate-key (keyboard &optional key-event)
+  "Translate KEY-EVENT, or the last key event, on KEYBOARD.
+Return a plist from `elwl-xkb-translate', or nil if the keymap is unavailable."
+  (let* ((event (or key-event (elwl-keyboard-last-key keyboard)))
+         (keycode (and event (alist-get 'key event)))
+         (table (elwl-keyboard-keymap-table keyboard)))
+    (when (and table keycode)
+      (elwl-xkb-translate table keycode
+                          (elwl-keyboard-modifiers keyboard)))))
 
 (defun elwl-keyboard-add-listener (keyboard event function)
   "Add FUNCTION as a listener for EVENT on KEYBOARD."

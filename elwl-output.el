@@ -16,6 +16,7 @@
 (require 'elwl-connection)
 (require 'elwl-input)
 (require 'elwl-object)
+(require 'elwl-registry)
 
 (cl-defstruct (elwl-output (:constructor elwl-output--make) (:copier nil))
   "A wl_output and its announced properties."
