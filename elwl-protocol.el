@@ -68,6 +68,7 @@
   (events nil :type list :read-only t)
   (requests nil :type list :read-only t)
   (enums nil :type list :read-only t)
+  (protocol nil :type (or null elwl-protocol))
   (summary nil :type (or null string) :read-only t))
 
 (cl-defstruct (elwl-protocol (:constructor elwl-protocol--make) (:copier nil))
@@ -172,11 +173,14 @@ SOURCE is stored for diagnostics."
                                     interfaces))
                           interface-nodes)
                        interface-nodes)))
-      (elwl-protocol--make
-       :name (elwl--intern (dom-attr dom 'name))
-       :interfaces (mapcar #'elwl--parse-interface selected)
-       :summary (dom-attr dom 'summary)
-       :source source))))
+      (let ((protocol (elwl-protocol--make
+                       :name (elwl--intern (dom-attr dom 'name))
+                       :interfaces (mapcar #'elwl--parse-interface selected)
+                       :summary (dom-attr dom 'summary)
+                       :source source)))
+        (dolist (interface (elwl-protocol-interfaces protocol))
+          (setf (elwl-interface-protocol interface) protocol))
+        protocol))))
 
 (defun elwl-protocol-load-file (path &optional interfaces)
   "Parse the Wayland protocol XML at PATH.

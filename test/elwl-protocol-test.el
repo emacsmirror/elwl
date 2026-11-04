@@ -274,7 +274,14 @@
         (should (eq (alist-get 'format args) 'xkb-v1))
         (should (= (alist-get 'fd args) 99))
         (should (= (alist-get 'size args) 123))
-        (should (null (cdr result)))))))
+        (should (null (cdr result))))
+      (let* ((pool (elwl-protocol-interface protocol 'wl-shm-pool))
+             (create-buffer (elwl-interface-request pool 'create-buffer))
+             (packed (elwl-wire-pack-message
+                      pool 5 create-buffer
+                      '((id . 7) (offset . 0) (width . 2) (height . 2)
+                        (stride . 8) (format . xrgb8888)))))
+        (should (= (length (car packed)) 32))))))
 
 
 (provide 'elwl-protocol-test)

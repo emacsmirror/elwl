@@ -288,11 +288,22 @@ focus, grabs, and text input are not just another protocol module.
 - Golden wire tests, including fd/array/fixed/string/new_id.
 - No dependency on a real compositor.  Implemented in =elwl-protocol.el=, =elwl-object.el=, =elwl-wire.el=, with 12 ERT tests in =test/elwl-protocol-test.el= (including an optional real =wayland.xml= layout test).
 
-** W1 — Connection and object core
+** W1 — Connection and object core (implemented)
 
-- =elwl-connect=, dispatch, roundtrip, id allocation, object table.
-- =wl_display=, =wl_registry=, globals, bind, delete_id.
-- Fixture server; transport/protocol error tests.
+- =elwl-connection.el=: =elwl-connect=, receive buffer/fd FIFO, dispatch,
+  roundtrip, id allocation/reuse, object table, protocol/transport errors.
+- =elwl-object.el=: multiple listeners per event, user data, destroyed flag.
+- =elwl-registry.el=: =wl_display.get_registry=, =global=,
+  =global_remove=, and =wl_registry.bind=.
+- Eager codec preparation at connect time avoids creating bindat codecs
+  halfway through a dispatch.
+- Wire specs are assembled non-destructively; byte-compiled backquoted specs
+  can share structure, and =mapcan= would otherwise create circular lists.
+- Fixture server in =test/fixtures/fixture_wayland_server.py= covers globals,
+  sync/delete_id, bind logging, global_remove, protocol errors, and transport
+  close.  Six ERT tests in =test/elwl-connection-test.el=.
+- Verified against the running compositor: 42 globals; binding
+  =wl_compositor= v4 and =wl_shm= v1 succeeded.
 
 ** W2 — Shm and xdg surface
 

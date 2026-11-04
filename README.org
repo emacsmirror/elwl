@@ -5,11 +5,12 @@ elwl is a clean-room Wayland client library for Emacs Lisp.  It is a separate
 project from the `unix-domain-process` dynamic module and depends on it only
 through the public Lisp API.
 
-** Status: W0 (protocol/wire layer)**
+** Status: W1 (connection/object core)**
 
-The current milestone parses Wayland protocol XML into plain data and provides
-a tested wire codec.  There is no connection/object/dispatch layer yet; that is
-W1.
+W0 parses Wayland protocol XML into plain data and provides a tested wire
+codec.  W1 adds connections, objects, dispatch, `wl_display.sync` roundtrips,
+the registry, binding globals, `delete_id`, and protocol/transport errors.
+There is no shm/xdg surface layer yet; that is W2.
 
 * Layout
 
@@ -17,17 +18,23 @@ W1.
 |------+---------|
 | =elwl-protocol.el= | XML -> protocol/interface/event/request/enum data |
 | =elwl-wire.el= | Native-endian Wayland encoding, fd/array/fixed/string handling, framing |
-| =elwl-object.el= | Minimal object identity used by the wire layer |
+| =elwl-connection.el= | Transport, object table, id allocation, dispatch, roundtrip, errors |
+| =elwl-object.el= | Object identity, listeners, user data |
+| =elwl-registry.el= | wl_registry globals, global_remove, bind |
 | =test/fixtures/test-protocol.xml= | Hermetic protocol fixture |
+| =test/fixtures/wayland-core.xml= | Core subset used by the W1 fixture |
+| =test/fixtures/fixture_wayland_server.py= | Python Wayland fixture server |
 | =test/elwl-protocol-test.el= | ERT tests for parsing and wire bytes |
-| =maak.scm= | =maak compile= / =maak test= |
+| =test/elwl-connection-test.el= | ERT tests for connection/registry/roundtrip |
+| =maak.scm= | =maak compile= / =maak test= / =maak test-protocol= / =maak test-connection= |
 
 * What W0 covers
 
 - XML parsing with `libxml`/`dom`, no code-form generation.
 - Protocol/interface/event/request/enum/arg structures.
 - Opcodes in document order; `since`; destructor requests; `allow-null`;
-  `new_id` interface and enum metadata.
+  `new_id` interface and enum metadata, including qualified enum references
+  such as `wl_shm.format`.
 - Native byte order (heuristic, overridable via `elwl-native-endian`).
 - Wire encoding/decoding for:
   - `uint`, `int`, `enum`, `object`, `new_id`;
@@ -40,24 +47,69 @@ W1.
 - Golden tests, including the 16-byte `create-pool` layout and the 16-byte
   `keymap` event layout.
 
+* What W1 covers
+
+- `elwl-connect` over `unix-domain-process`, with a receive buffer and fd FIFO.
+- Client object table, id allocation/reuse, `delete_id` handling.
+- Event dispatch to multiple per-object listeners.
+- `wl_display.sync` roundtrips.
+- `wl_registry` globals, `global_remove`, and binding globals.
+- Protocol errors (`wl_display.error`) and transport close errors.
+- Eager wire-codec preparation at connect time, so codecs are not created
+  halfway through a dispatch.
+
+* Connection example
+
+#+begin_src emacs-lisp
+(require 'elwl-connection)
+(require 'elwl-registry)
+
+(let* ((protocol (elwl-protocol-load-file
+                  (expand-file-name
+                   "wayland.xml"
+                   (string-trim
+                    (shell-command-to-string
+                     "pkg-config --variable=pkgdatadir wayland-client")))))
+       (connection (elwl-connect (list protocol)))
+       (registry (elwl-get-registry connection)))
+  (unwind-protect
+      (progn
+        (elwl-roundtrip connection)
+        (elwl-registry-bind registry 'wl-compositor 4)
+        (elwl-registry-bind registry 'wl-shm 1))
+    (elwl-disconnect connection)))
+#+end_src
+
 * Tests
 
 #+begin_src shell
 maak test
 #+end_src
 
-There are 12 ERT tests.  Most are hermetic and use
-`test/fixtures/test-protocol.xml`; one optional test parses the installed
-`wayland.xml` (via `pkg-config`) and pins the real `create-pool`/`keymap`
-layouts.  No compositor or native module is needed.
+There are 18 ERT tests: 12 protocol/wire tests and 6 connection/registry
+tests.  The connection tests use the Python fixture server and therefore need
+the `unix-domain-process` module.  By default `maak` looks for it in
+`../process-send-message`; override with `ELWL_UDP_DIR` or `UDP_MODULE`:
+
+#+begin_src shell
+ELWL_UDP_DIR=/path/to/process-send-message maak test
+#+end_src
+
+The protocol tests are hermetic and can be run without the native module via
+`maak test-protocol`; one optional test parses the installed `wayland.xml` and
+pins the real `create-pool`/`keymap` layouts.
+
+W1 was also checked against the running compositor: 42 globals, and binding
+`wl_compositor` v4 and `wl_shm` v1 succeeded.  The optional real-XML test also
+packs `wl_shm_pool.create_buffer` with the qualified `wl_shm.format` enum.
 
 * Dependency on unix-domain-process
 
-W1 will `(require 'unix-domain-process)` and use the public API only:
-`make-unix-domain-process`, `unix-domain-process-send`,
+The connection layer `(require 'unix-domain-process)` and uses the public API
+only: `make-unix-domain-process`, `unix-domain-process-send`,
 `unix-domain-process-accept`, `unix-domain-process-close`, and fd handles.
 During development, point `load-path` at the module repository and set
-`UDP_MODULE` to the built shared library.
+`UDP_MODULE` to the built shared library (the `maak` test task does this).
 
 * Notes and limitations
 

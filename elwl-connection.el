@@ -1,0 +1,301 @@
+;;; elwl-connection.el --- Wayland connection, objects, and dispatch -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026  elwl contributors
+
+;; This file is part of elwl.
+
+;;; Commentary:
+
+;; W1 connection core.  A connection owns:
+;;
+;; - the `unix-domain-process' transport;
+;; - an unparsed receive buffer and a FIFO of received fd handles;
+;; - the object table and client id allocator;
+;; - dispatch of events to object listeners;
+;; - `wl_display.sync' roundtrips and protocol errors.
+;;
+;; No global connection state: callers pass the connection explicitly.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'elwl-protocol)
+(require 'elwl-object)
+(require 'elwl-wire)
+(require 'unix-domain-process)
+
+(define-error 'elwl-error "Wayland error")
+(define-error 'elwl-protocol-error "Wayland protocol error" 'elwl-error)
+(define-error 'elwl-transport-error "Wayland transport error" 'elwl-error)
+
+(cl-defstruct (elwl-connection (:constructor elwl-connection--make)
+                               (:copier nil))
+  "A Wayland client connection."
+  (socket nil :type (or null string))
+  (protocols nil :type list :read-only t)
+  (process nil)
+  (buffer "" :type string)
+  (fds nil :type list)
+  (objects (make-hash-table :test #'eql) :read-only t)
+  (globals (make-hash-table :test #'eql) :read-only t)
+  (next-id 2 :type integer)
+  (free-ids nil :type list)
+  (display nil)
+  (registry nil)
+  (closed nil)
+  (error nil)
+  (dispatched 0 :type integer))
+
+(defun elwl--default-socket ()
+  "Return the socket path for WAYLAND_DISPLAY/XDG_RUNTIME_DIR."
+  (let* ((display (or (getenv "WAYLAND_DISPLAY") "wayland-0"))
+         (runtime (or (getenv "XDG_RUNTIME_DIR") "/run/user/1000")))
+    (if (string-prefix-p "/" display)
+        display
+      (expand-file-name display runtime))))
+
+(defun elwl-connection-interface (connection name)
+  "Return the interface descriptor NAME from CONNECTION, or nil."
+  (cl-find name
+           (mapcan #'elwl-protocol-interfaces
+                   (elwl-connection-protocols connection))
+           :key #'elwl-interface-name :test #'eq))
+
+(defun elwl-connection-object (connection id)
+  "Return the object with ID from CONNECTION, or nil."
+  (gethash id (elwl-connection-objects connection)))
+
+(defun elwl-connection-allocate-id (connection)
+  "Allocate a client object id for CONNECTION."
+  (let ((free (elwl-connection-free-ids connection)))
+    (if free
+        (prog1 (car free)
+          (setf (elwl-connection-free-ids connection) (cdr free)))
+      (prog1 (elwl-connection-next-id connection)
+        (cl-incf (elwl-connection-next-id connection))))))
+
+(defun elwl-connection-remove-object (connection id)
+  "Remove object ID from CONNECTION and make its id reusable."
+  (let ((object (gethash id (elwl-connection-objects connection))))
+    (when object
+      (setf (elwl-object-destroyed object) t)
+      (remhash id (elwl-connection-objects connection))
+      (unless (= id 1)
+        (push id (elwl-connection-free-ids connection))))))
+
+(defun elwl-object-create (connection interface-name &optional version)
+  "Create a client object of INTERFACE-NAME on CONNECTION."
+  (let ((interface (elwl-connection-interface connection interface-name)))
+    (unless interface
+      (error "Unknown Wayland interface %s" interface-name))
+    (let* ((id (elwl-connection-allocate-id connection))
+           (version (min (or version (elwl-interface-version interface))
+                         (elwl-interface-version interface)))
+           (object (elwl-object--make
+                    :connection connection
+                    :id id
+                    :interface interface-name
+                    :version version)))
+      (puthash id object (elwl-connection-objects connection))
+      object)))
+
+(defun elwl-request (object request-name &optional arguments)
+  "Send REQUEST-NAME with ARGUMENTS on OBJECT."
+  (let* ((connection (elwl-object-connection object))
+         (interface-name (elwl-object-interface object))
+         (interface (elwl-connection-interface connection interface-name))
+         (request (and interface (elwl-interface-request interface request-name))))
+    (when (elwl-object-destroyed object)
+      (error "Wayland object %s is destroyed" (elwl-object-id object)))
+    (unless request
+      (error "Unknown Wayland request %s on %s"
+             request-name interface-name))
+    (when (< (elwl-object-version object) (elwl-request-since request))
+      (error "Wayland request %s needs %s version %d, object has %d"
+             request-name interface-name
+             (elwl-request-since request) (elwl-object-version object)))
+    (pcase-let ((`(,bytes . ,fds)
+                 (elwl-wire-pack-message interface
+                                         (elwl-object-id object)
+                                         request arguments)))
+      (unix-domain-process-send (elwl-connection-process connection)
+                                bytes fds))
+    nil))
+
+(defun elwl-object-destroy (object)
+  "Destroy OBJECT, sending its destructor request when it has one."
+  (unless (elwl-object-destroyed object)
+    (let* ((connection (elwl-object-connection object))
+           (interface (elwl-connection-interface
+                       connection (elwl-object-interface object)))
+           (destructor (cl-find-if #'elwl-request-destructor
+                                   (elwl-interface-requests interface))))
+      (when destructor
+        (elwl-request object (elwl-request-name destructor) nil))
+      (setf (elwl-object-destroyed object) t)))
+  object)
+
+(defun elwl-connection-live-p (connection)
+  "Return non-nil if CONNECTION is open."
+  (and (elwl-connection-p connection)
+       (not (elwl-connection-closed connection))
+       (let ((process (elwl-connection-process connection)))
+         (and process (unix-domain-process-live-p process)))))
+
+(defun elwl-connection--record-error (connection error)
+  "Record ERROR on CONNECTION unless one is already pending."
+  (unless (elwl-connection-error connection)
+    (setf (elwl-connection-error connection) error)))
+
+(defun elwl-connection--dispatch-message (connection message)
+  "Dispatch one parsed MESSAGE on CONNECTION."
+  (pcase-let ((`(,id ,opcode ,body) message))
+    (let ((object (elwl-connection-object connection id)))
+      (when object
+        (let* ((interface-name (elwl-object-interface object))
+               (interface (elwl-connection-interface connection interface-name))
+               (event (and interface
+                           (elwl-interface-event-by-opcode interface opcode))))
+          (unless event
+            (elwl-connection--record-error
+             connection
+             (list 'internal
+                   (list :unknown-event id opcode :interface interface-name))))
+          (when event
+            (pcase-let ((`(,arguments . ,remaining-fds)
+                         (elwl-wire-unpack
+                          interface event body
+                          (elwl-connection-fds connection))))
+              (setf (elwl-connection-fds connection) remaining-fds)
+              (cl-incf (elwl-connection-dispatched connection))
+              (let ((event-name (elwl-event-name event)))
+                (cond
+                 ((and (eq interface-name 'wl-display)
+                       (eq event-name 'error))
+                  (elwl-connection--record-error
+                   connection
+                   (list 'protocol
+                         :object-id (alist-get 'object-id arguments)
+                         :code (alist-get 'code arguments)
+                         :message (alist-get 'message arguments))))
+                 ((and (eq interface-name 'wl-display)
+                       (eq event-name 'delete-id))
+                  (elwl-connection-remove-object
+                   connection (alist-get 'id arguments))))
+                (elwl-object-dispatch object event-name arguments)))))))))
+
+(defun elwl-connection--parse (connection)
+  "Parse and dispatch all complete messages buffered on CONNECTION."
+  (let* ((parsed (elwl-wire-parse-messages (elwl-connection-buffer connection)))
+         (messages (car parsed)))
+    (setf (elwl-connection-buffer connection) (cdr parsed))
+    (dolist (message messages)
+      (condition-case err
+          (elwl-connection--dispatch-message connection message)
+        (error
+         (elwl-connection--record-error connection (list 'internal err)))))))
+
+(defun elwl-connection--filter (connection _process bytes fds)
+  "Receive BYTES and FDS for CONNECTION."
+  (setf (elwl-connection-buffer connection)
+        (concat (elwl-connection-buffer connection) bytes))
+  (when fds
+    (setf (elwl-connection-fds connection)
+          (append (elwl-connection-fds connection) fds)))
+  (condition-case err
+      (elwl-connection--parse connection)
+    (error
+     (elwl-connection--record-error connection (list 'internal err)))))
+
+(defun elwl-connection--sentinel (connection _process event)
+  "Mark CONNECTION closed on non-open transport events."
+  (unless (string-prefix-p "open" event)
+    (setf (elwl-connection-closed connection) t)))
+
+(defun elwl-connect (protocols &optional socket)
+  "Connect to the Wayland compositor for PROTOCOLS.
+PROTOCOLS is an `elwl-protocol' or a list of them.  SOCKET defaults to
+WAYLAND_DISPLAY under XDG_RUNTIME_DIR.  Return an `elwl-connection'."
+  (when (elwl-protocol-p protocols)
+    (setq protocols (list protocols)))
+  (unless protocols
+    (error "elwl-connect requires at least one protocol"))
+  (elwl-wire-prepare-codecs protocols)
+  (let* ((socket (or socket (elwl--default-socket)))
+         (connection (elwl-connection--make
+                      :socket socket
+                      :protocols protocols
+                      :buffer ""
+                      :fds nil
+                      :closed nil))
+         (display-interface (elwl-connection-interface connection 'wl-display)))
+    (unless display-interface
+      (error "Protocol data has no wl_display interface"))
+    (let ((display (elwl-object--make
+                    :connection connection
+                    :id 1
+                    :interface 'wl-display
+                    :version 1)))
+      (setf (elwl-connection-display connection) display)
+      (puthash 1 display (elwl-connection-objects connection)))
+    (setf (elwl-connection-process connection)
+          (make-unix-domain-process
+           :name "elwl"
+           :service socket
+           :filter (lambda (process bytes fds)
+                     (elwl-connection--filter connection process bytes fds))
+           :sentinel (lambda (process event)
+                       (elwl-connection--sentinel connection process event))))
+    connection))
+
+(defun elwl-disconnect (connection)
+  "Close CONNECTION, if open."
+  (when (elwl-connection-p connection)
+    (setf (elwl-connection-closed connection) t)
+    (let ((process (elwl-connection-process connection)))
+      (when process
+        (ignore-errors (unix-domain-process-close process)))))
+  nil)
+
+(defun elwl-dispatch (connection &optional timeout)
+  "Wait for output on CONNECTION and dispatch it.
+TIMEOUT is passed to `unix-domain-process-accept'.  Return non-nil if at
+least one message was dispatched.  Signal `elwl-protocol-error' or
+`elwl-transport-error' as appropriate."
+  (unless (elwl-connection-p connection)
+    (signal 'wrong-type-argument (list 'elwl-connection-p connection)))
+  (let ((before (elwl-connection-dispatched connection)))
+    (unix-domain-process-accept (elwl-connection-process connection) timeout)
+    (elwl-connection--parse connection)
+    (let ((pending (elwl-connection-error connection)))
+      (when pending
+        (setf (elwl-connection-error connection) nil)
+        (if (eq (car pending) 'protocol)
+            (signal 'elwl-protocol-error (cdr pending))
+          (signal 'elwl-error (list pending)))))
+    (unless (elwl-connection-live-p connection)
+      (signal 'elwl-transport-error
+              (list "Wayland connection closed")))
+    (> (elwl-connection-dispatched connection) before)))
+
+(defun elwl-roundtrip (connection &optional timeout)
+  "Perform a wl_display.sync roundtrip on CONNECTION.
+Wait at most TIMEOUT seconds (default 5).  Return non-nil on success."
+  (let* ((display (elwl-connection-display connection))
+         (callback (elwl-object-create connection 'wl-callback))
+         (done nil)
+         (deadline (+ (float-time) (or timeout 5))))
+    (elwl-object-add-listener
+     callback 'done
+     (lambda (_object _arguments)
+       (setq done t)))
+    (elwl-request display 'sync (list (cons 'callback callback)))
+    (while (and (not done) (< (float-time) deadline))
+      (elwl-dispatch connection 0.1))
+    (unless done
+      (signal 'elwl-transport-error
+              (list "Wayland roundtrip timed out")))
+    done))
+
+(provide 'elwl-connection)
+;;; elwl-connection.el ends here

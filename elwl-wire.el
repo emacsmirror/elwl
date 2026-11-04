@@ -74,6 +74,21 @@ clears the wire codec cache."
       (elwl-request-args message)
     (elwl-event-args message)))
 
+
+(defun elwl-wire-prepare-codecs (protocols)
+  "Build and cache wire codecs for all messages in PROTOCOLS.
+Doing this before any dispatch keeps the bindat state clean and surfaces
+unsupported argument types at connection time."
+  (let ((bindat-idx 0)
+        (bindat-raw ""))
+    (dolist (protocol protocols)
+      (dolist (interface (elwl-protocol-interfaces protocol))
+        (dolist (event (elwl-interface-events interface))
+          (elwl-wire--functions event))
+        (dolist (request (elwl-interface-requests interface))
+          (elwl-wire--functions request)))))
+  protocols)
+
 (defun elwl-wire--arg-spec (arg)
   "Return the bindat field spec for ARG."
   (let ((name (elwl-arg-name arg))
@@ -108,7 +123,11 @@ clears the wire codec cache."
 
 (defun elwl-wire--spec (message)
   "Return the bindat spec for MESSAGE, or nil if it has no args."
-  (let ((args (mapcan #'elwl-wire--arg-spec (elwl-wire--args message))))
+  ;; Do not use mapcan here: byte-compiled backquoted arg specs can share
+  ;; structure, and nconc would turn repeated specs into circular lists.
+  (let ((args (apply #'append
+                     (mapcar #'elwl-wire--arg-spec
+                             (elwl-wire--args message)))))
     (and args (copy-tree args))))
 
 (defun elwl-wire--functions (message)
@@ -117,10 +136,15 @@ clears the wire codec cache."
       (let* ((spec (elwl-wire--spec message))
              ;; bindat--toplevel returns a (function (lambda ...)) form, not a
              ;; function object, so evaluate it once and cache the result.
+             ;; Bind the bindat state explicitly: codecs can be created lazily
+             ;; in the middle of a dispatch, and the generated lambdas must not
+             ;; inherit a previous message's bindat state.
              (entry (if spec
-                        (list (eval (bindat--toplevel 'length spec) t)
-                              (eval (bindat--toplevel 'pack spec) t)
-                              (eval (bindat--toplevel 'unpack spec) t))
+                        (let ((bindat-idx 0)
+                              (bindat-raw ""))
+                          (list (eval (bindat--toplevel 'length spec) t)
+                                (eval (bindat--toplevel 'pack spec) t)
+                                (eval (bindat--toplevel 'unpack spec) t)))
                       (list nil nil nil))))
         (puthash message entry elwl-wire--cache)
         entry)))
@@ -153,13 +177,28 @@ clears the wire codec cache."
    ((listp value) (vconcat value))
    (t (error "Expected a string, vector, or list for an array, got %S" value))))
 
+
+(defun elwl-wire--enum (interface arg)
+  "Return the enum descriptor for ARG of INTERFACE.
+Handles qualified names such as wl-shm.format by resolving the interface
+through the owning protocol."
+  (let ((name (elwl-arg-enum arg)))
+    (if (and name
+             (string-match "\\`\\([^.]+\\)\\.\\(.+\\)\\'" (symbol-name name)))
+        (let* ((protocol (elwl-interface-protocol interface))
+               (iface-name (intern (match-string 1 (symbol-name name))))
+               (enum-name (intern (match-string 2 (symbol-name name))))
+               (target (and protocol
+                            (elwl-protocol-interface protocol iface-name))))
+          (and target (elwl-interface-enum target enum-name)))
+      (and name (elwl-interface-enum interface name)))))
+
 (defun elwl-wire--enum-value (interface arg value)
   "Return the integer wire value for enum ARG and VALUE."
   (cond
    ((integerp value) value)
    ((symbolp value)
-    (let* ((enum (and (elwl-arg-enum arg)
-                      (elwl-interface-enum interface (elwl-arg-enum arg))))
+    (let* ((enum (elwl-wire--enum interface arg))
            (entry (and enum (elwl-enum-entry-by-name enum value))))
       (unless entry
         (error "Unknown enum value %s for argument %s"
@@ -171,8 +210,7 @@ clears the wire codec cache."
 
 (defun elwl-wire--enum-name (interface arg value)
   "Return the enum symbol for wire VALUE of ARG, or VALUE if unknown."
-  (let* ((enum (and (elwl-arg-enum arg)
-                    (elwl-interface-enum interface (elwl-arg-enum arg))))
+  (let* ((enum (elwl-wire--enum interface arg))
          (entry (and enum (elwl-enum-entry-by-value enum value))))
     (if entry (elwl-enum-entry-name entry) value)))
 
