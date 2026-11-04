@@ -417,7 +417,22 @@
                                        registry 'wl-output)))
                          (output (elwl-output-bind-global registry global 4)))
                     (should (= (elwl-object-version
-                                (elwl-output-object output)) 4))))
+                                (elwl-output-object output)) 4)))
+                  (let ((events nil)
+                        (test (elwl-registry-bind registry 'wl-test 1)))
+                    (elwl-output-watch
+                     registry
+                     (lambda (action output)
+                       (push (list action (elwl-output-name output)) events)))
+                    (should (= (length (elwl-output-list registry)) 2))
+                    (elwl-request test 'remove-global '((name . 8)))
+                    (should (elwl-input-test--pump
+                             connection
+                             (lambda ()
+                               (seq-some (lambda (event) (eq (car event) 'removed))
+                                         events))
+                             2))
+                    (should (= (length (elwl-output-list registry)) 1))))
               (elwl-disconnect connection))))
       (delete-directory directory t))))
 

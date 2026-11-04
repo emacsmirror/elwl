@@ -118,7 +118,9 @@ signaling from a timer callback.
 - `(elwl-output-sync REGISTRY &optional CALLBACK)` binds new outputs, releases
   removed ones, reuses existing wrappers, and reports `added`/`removed` events.
   `(elwl-output-watch REGISTRY &optional CALLBACK)` installs registry
-  global/global-remove listeners and syncs immediately.
+  global/global-remove listeners and syncs immediately.  Initial `added'
+  callbacks run before `wl_output.name`/`done` arrive; roundtrip before
+  matching outputs by name.
 - `(elwl-surface-set-buffer-scale SURFACE SCALE)` requires surface v3+.
   Buffer dimensions are logical dimensions times scale; damage remains in
   surface coordinates.
