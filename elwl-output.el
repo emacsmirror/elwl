@@ -28,10 +28,9 @@
   (description nil)
   (done nil))
 
-(defun elwl-output-bind (registry &optional version)
-  "Bind wl_output from REGISTRY and return an `elwl-output'."
-  (let* ((object (elwl-registry-bind registry 'wl-output version))
-         (output (elwl-output--make :object object)))
+(defun elwl-output--wrap (object)
+  "Wrap a bound wl_output OBJECT in an `elwl-output'."
+  (let ((output (elwl-output--make :object object)))
     (elwl-object-add-listener
      object 'geometry
      (lambda (_object arguments)
@@ -72,6 +71,23 @@
      (lambda (_object _arguments)
        (setf (elwl-output-done output) t)))
     output))
+
+(defun elwl-output-bind (registry &optional version)
+  "Bind the first wl_output from REGISTRY and return an `elwl-output'."
+  (elwl-output--wrap (elwl-registry-bind registry 'wl-output version)))
+
+(defun elwl-output-bind-global (registry global &optional version)
+  "Bind a specific wl_output GLOBAL from REGISTRY."
+  (elwl-output--wrap
+   (elwl-registry-bind-global registry global version)))
+
+(defun elwl-output-bind-all (registry &optional version)
+  "Bind all wl_output globals on REGISTRY and return their wrappers."
+  (mapcar (lambda (global)
+            (elwl-output-bind-global registry global version))
+          (elwl-registry-find-all registry 'wl-output)))
+
+(defalias 'elwl-output-list 'elwl-output-bind-all)
 
 (defun elwl-output-release (output)
   "Release OUTPUT."

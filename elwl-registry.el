@@ -68,27 +68,38 @@
                   (equal (plist-get global :interface) wire))
                 (elwl-registry-globals registry))))
 
-(defun elwl-registry-bind (registry interface &optional version)
-  "Bind the global INTERFACE on REGISTRY.
-VERSION defaults to the advertised version and is clamped to it.  Return the
-new client object."
+(defun elwl-registry-find-all (registry interface)
+  "Return all globals for INTERFACE on REGISTRY."
+  (let ((wire (elwl-registry--wire-name interface)))
+    (cl-remove-if-not (lambda (global)
+                        (equal (plist-get global :interface) wire))
+                      (elwl-registry-globals registry))))
+
+(defun elwl-registry-bind-global (registry global &optional version)
+  "Bind a specific GLOBAL plist from REGISTRY.
+VERSION defaults to the advertised version and is clamped to it."
   (let* ((connection (elwl-object-connection registry))
-         (global (elwl-registry-find registry interface)))
+         (wire (plist-get global :interface))
+         (name (plist-get global :name))
+         (available (plist-get global :version))
+         (version (min (or version available) available))
+         (interface-symbol (elwl-registry--symbol wire))
+         (object (elwl-object-create connection interface-symbol version)))
+    (elwl-request registry 'bind
+                  (list (cons 'name name)
+                        (cons 'id object)
+                        (cons 'id-interface wire)
+                        (cons 'id-version version)))
+    (puthash name object (elwl-connection-global-objects connection))
+    object))
+
+(defun elwl-registry-bind (registry interface &optional version)
+  "Bind the first global INTERFACE on REGISTRY.
+VERSION defaults to the advertised version and is clamped to it."
+  (let ((global (elwl-registry-find registry interface)))
     (unless global
       (error "Wayland global %s is not available" interface))
-    (let* ((wire (plist-get global :interface))
-           (name (plist-get global :name))
-           (available (plist-get global :version))
-           (version (min (or version available) available))
-           (interface-symbol (elwl-registry--symbol wire))
-           (object (elwl-object-create connection interface-symbol version)))
-      (elwl-request registry 'bind
-                    (list (cons 'name name)
-                          (cons 'id object)
-                          (cons 'id-interface wire)
-                          (cons 'id-version version)))
-      (puthash name object (elwl-connection-global-objects connection))
-      object)))
+    (elwl-registry-bind-global registry global version)))
 
 (provide 'elwl-registry)
 ;;; elwl-registry.el ends here

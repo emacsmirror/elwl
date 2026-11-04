@@ -392,5 +392,31 @@
                 (elwl-disconnect connection))))
       (delete-directory directory t)))))
 
+
+(ert-deftest elwl-output-bind-global-and-all ()
+  "Multiple outputs can be enumerated and bound individually."
+  (let* ((directory (make-temp-file "elwl-out-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "records.jsonl" directory)))
+    (unwind-protect
+        (elwl-input-test--with-server socket-path result-path
+          (let ((connection (elwl-input-test--connect socket-path)))
+            (unwind-protect
+                (let* ((registry (elwl-get-registry connection)))
+                  (elwl-roundtrip connection)
+                  (should (= (length (elwl-registry-find-all
+                                      registry 'wl-output))
+                             2))
+                  (let ((outputs (elwl-output-bind-all registry 4)))
+                    (should (= (length outputs) 2))
+                    (should (cl-every #'elwl-output-p outputs)))
+                  (let* ((global (car (elwl-registry-find-all
+                                       registry 'wl-output)))
+                         (output (elwl-output-bind-global registry global 4)))
+                    (should (= (elwl-object-version
+                                (elwl-output-object output)) 4))))
+              (elwl-disconnect connection))))
+      (delete-directory directory t))))
+
 (provide 'elwl-input-test)
 ;;; elwl-input-test.el ends here
