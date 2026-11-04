@@ -14,6 +14,7 @@ Normal mode:
   - wl_shm.create_pool / wl_shm_pool.create_buffer / wl_buffer.release
   - zwlr_layer_shell_v1.get_layer_surface / layer-surface configure/ack
   - xdg_wm_base ping/pong, xdg_surface, xdg_toplevel configure/close
+  - wl_seat capabilities/name, keyboard keymap/key events, pointer events, output
 
 Close mode closes immediately after accepting.
 """
@@ -24,6 +25,7 @@ import os
 import socket
 import struct
 import sys
+import tempfile
 
 GLOBALS = [
     (1, "wl_compositor", 4),
@@ -31,6 +33,8 @@ GLOBALS = [
     (3, "wl_test", 1),
     (4, "zwlr_layer_shell_v1", 5),
     (5, "xdg_wm_base", 7),
+    (6, "wl_seat", 9),
+    (7, "wl_output", 4),
 ]
 
 
@@ -104,6 +108,11 @@ def main() -> int:
     xdg_toplevels = {}
     xdg_positioners = {}
     xdg_popups = {}
+    seat_id = None
+    output_id = None
+    keyboard_ids = set()
+    pointer_ids = set()
+    latest_surface = None
     pending_fds = []
 
     def record(kind: str, **fields) -> None:
@@ -116,6 +125,13 @@ def main() -> int:
 
     def delete_id(object_id: int) -> None:
         event(1, 1, struct.pack("<I", object_id))
+
+    def event_with_fds(object_id: int, opcode: int, body: bytes,
+                       fds) -> None:
+        packet = struct.pack("<IHH", object_id, opcode, 8 + len(body)) + body
+        ancillary = [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
+                      array.array("i", fds).tobytes())]
+        conn.sendmsg([packet], ancillary)
 
     def announce_globals(registry: int) -> None:
         for name, interface, version in GLOBALS:
@@ -135,6 +151,7 @@ def main() -> int:
 
     def handle(object_id: int, opcode: int, body: bytes) -> None:
         nonlocal registry_id, test_id, layer_shell_id, xdg_wm_id
+        nonlocal seat_id, output_id, latest_surface
 
         if object_id == 1 and opcode == 0:  # wl_display.sync
             callback = u32(body, 0)
@@ -163,6 +180,24 @@ def main() -> int:
                 xdg_wm_id = new_id
                 event(new_id, 0, struct.pack("<I", 77))
                 record("xdg_ping", id=new_id, serial=77)
+            elif interface == "wl_seat":
+                seat_id = new_id
+                event(new_id, 1, pack_string("seat0"))
+                event(new_id, 0, struct.pack("<I", 3))
+                record("seat", id=new_id, name="seat0", capabilities=3)
+            elif interface == "wl_output":
+                output_id = new_id
+                event(new_id, 0,
+                      struct.pack("<iiiiI", 0, 0, 600, 340, 1)
+                      + pack_string("Test Make")
+                      + pack_string("Model X")
+                      + struct.pack("<I", 0))
+                event(new_id, 1, struct.pack("<Iiii", 1, 2560, 1440, 60000))
+                event(new_id, 2)
+                event(new_id, 3, struct.pack("<i", 2))
+                event(new_id, 4, pack_string("HDMI-A-1"))
+                event(new_id, 5, pack_string("Test Output"))
+                record("output", id=new_id)
             result.write(json.dumps({
                 "name": name,
                 "interface": interface,
@@ -342,8 +377,68 @@ def main() -> int:
                 record("xdg_reconfigure", id=xdg_id, serial=102)
             return
 
+        if object_id == seat_id:
+            if opcode == 0:  # get_pointer
+                new_id = u32(body, 0)
+                pointer_ids.add(new_id)
+                surface = latest_surface or 0
+                event(new_id, 0, struct.pack("<IIii", 3, surface, 2688, 5248))
+                event(new_id, 2, struct.pack("<Iii", 124, 2944, 5504))
+                event(new_id, 3, struct.pack("<IIII", 4, 125, 272, 1))
+                event(new_id, 4, struct.pack("<IIi", 126, 0, 3840))
+                event(new_id, 5)
+                event(new_id, 6, struct.pack("<I", 0))
+                event(new_id, 7, struct.pack("<II", 127, 0))
+                event(new_id, 8, struct.pack("<Ii", 0, 1))
+                event(new_id, 9, struct.pack("<Ii", 0, 120))
+                event(new_id, 10, struct.pack("<II", 0, 0))
+                record("pointer", id=new_id, surface=surface)
+            elif opcode == 1:  # get_keyboard
+                new_id = u32(body, 0)
+                keyboard_ids.add(new_id)
+                keymap = b"xkb_keymap { xkb_keycodes { <ESC> = 9; }; };\n"
+                fd, path = tempfile.mkstemp(prefix="elwl-keymap-")
+                os.write(fd, keymap)
+                os.lseek(fd, 0, 0)
+                event_with_fds(new_id, 0,
+                               struct.pack("<II", 1, len(keymap)), [fd])
+                os.close(fd)
+                os.unlink(path)
+                surface = latest_surface or 0
+                if surface:
+                    event(new_id, 1,
+                          struct.pack("<II", 1, surface) + pack_array([]))
+                event(new_id, 3, struct.pack("<IIII", 2, 123, 30, 1))
+                event(new_id, 4, struct.pack("<IIIII", 2, 1, 0, 0, 0))
+                event(new_id, 5, struct.pack("<ii", 25, 600))
+                record("keyboard", id=new_id, surface=surface)
+            elif opcode == 2:  # get_touch
+                record("touch", id=u32(body, 0))
+            elif opcode == 3:  # release
+                record("seat_release", id=object_id)
+            return
+
+        if object_id in keyboard_ids:
+            if opcode == 0:
+                record("keyboard_release", id=object_id)
+            return
+
+        if object_id in pointer_ids:
+            if opcode == 0:  # set_cursor
+                record("pointer_cursor", id=object_id,
+                       serial=u32(body, 0), surface=u32(body, 4))
+            elif opcode == 1:
+                record("pointer_release", id=object_id)
+            return
+
+        if object_id == output_id:
+            if opcode == 0:
+                record("output_release", id=object_id)
+            return
+
         if object_id == bound_ids.get("wl_compositor") and opcode == 0:
             new_id = u32(body, 0)
+            latest_surface = new_id
             surfaces[new_id] = {"buffer": None, "layer_surface": None}
             record("surface", id=new_id)
             return

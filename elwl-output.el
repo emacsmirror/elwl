@@ -1,0 +1,80 @@
+;;; elwl-output.el --- wl_output helpers -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026  elwl contributors
+
+;; This file is part of elwl.
+
+;;; Commentary:
+
+;; A small typed wrapper around wl_output.  It records geometry, modes, scale,
+;; name, and description as events arrive; the underlying object still accepts
+;; arbitrary listeners through `elwl-object-add-listener'.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'elwl-connection)
+(require 'elwl-input)
+(require 'elwl-object)
+
+(cl-defstruct (elwl-output (:constructor elwl-output--make) (:copier nil))
+  "A wl_output and its announced properties."
+  (object nil :read-only t)
+  (geometry nil)
+  (modes nil)
+  (scale 1)
+  (name nil)
+  (description nil)
+  (done nil))
+
+(defun elwl-output-bind (registry &optional version)
+  "Bind wl_output from REGISTRY and return an `elwl-output'."
+  (let* ((object (elwl-registry-bind registry 'wl-output version))
+         (output (elwl-output--make :object object)))
+    (elwl-object-add-listener
+     object 'geometry
+     (lambda (_object arguments)
+       (setf (elwl-output-geometry output)
+             (list :x (alist-get 'x arguments)
+                   :y (alist-get 'y arguments)
+                   :physical-width (alist-get 'physical-width arguments)
+                   :physical-height (alist-get 'physical-height arguments)
+                   :subpixel (alist-get 'subpixel arguments)
+                   :make (alist-get 'make arguments)
+                   :model (alist-get 'model arguments)
+                   :transform (alist-get 'transform arguments)))))
+    (elwl-object-add-listener
+     object 'mode
+     (lambda (_object arguments)
+       (push (list :flags (alist-get 'flags arguments)
+                   :width (alist-get 'width arguments)
+                   :height (alist-get 'height arguments)
+                   :refresh (alist-get 'refresh arguments))
+             (elwl-output-modes output))))
+    (elwl-object-add-listener
+     object 'scale
+     (lambda (_object arguments)
+       (setf (elwl-output-scale output)
+             (alist-get 'factor arguments))))
+    (elwl-object-add-listener
+     object 'name
+     (lambda (_object arguments)
+       (setf (elwl-output-name output)
+             (alist-get 'name arguments))))
+    (elwl-object-add-listener
+     object 'description
+     (lambda (_object arguments)
+       (setf (elwl-output-description output)
+             (alist-get 'description arguments))))
+    (elwl-object-add-listener
+     object 'done
+     (lambda (_object _arguments)
+       (setf (elwl-output-done output) t)))
+    output))
+
+(defun elwl-output-release (output)
+  "Release OUTPUT."
+  (elwl-object-destroy (elwl-output-object output)))
+
+(provide 'elwl-output)
+;;; elwl-output.el ends here

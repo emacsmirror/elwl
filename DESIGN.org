@@ -344,11 +344,18 @@ focus, grabs, and text input are not just another protocol module.
   =mapcan= made the second lookup circular.  Regression test in
   =test/elwl-connection-test.el=.
 
-** W4 — Input and output
+** W4 — Input and output (implemented, protocol layer)
 
-- =wl_output=, =wl_seat=, =wl_keyboard=, =wl_pointer=.
-- Data device and clipboard if needed.
-- Input translation design; focus/grab semantics.
+- =elwl-output.el=: =wl_output= geometry/mode/scale/name/description.
+- =elwl-seat.el=: capabilities/name and lazy keyboard/pointer creation.
+- =elwl-keyboard.el=: descriptor-backed XKB keymap (fd read and close),
+  key/enter/leave/modifiers/repeat-info state.
+- =elwl-pointer.el=: enter/motion/button/axis/frame plus versioned axis
+  events.
+- =test/elwl-input-test.el= covers output metadata, seat capabilities/name,
+  keymap fd handling, key state, and pointer events through the fixture.
+- Input translation into Emacs key/mouse events, focus policy, and grabs remain
+  a later design/implementation step.
 
 ** W5 — Packaging
 

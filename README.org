@@ -5,14 +5,15 @@ elwl is a clean-room Wayland client library for Emacs Lisp.  It is a separate
 project from the `fd-fairy` dynamic module and depends on it only
 through the public Lisp API.
 
-** Status: W3 (lifecycle, shm, layer shell, and xdg toplevel)**
+** Status: W4 (input and output)**
 
 W0 parses Wayland protocol XML into plain data and provides a tested wire
 codec.  W1 adds connections, objects, dispatch, `wl_display.sync` roundtrips,
 the registry, binding globals, `delete_id`, and protocol/transport errors.
 W3 adds object invalidation/cleanup, buffer release and frame callbacks,
 shm pools/buffers, surface helpers, wlr-layer-shell, xdg-shell/toplevel, and
-xdg-positioner/xdg-popup.
+xdg-positioner/xdg-popup.  W4 adds `wl_output`, `wl_seat`, `wl_keyboard`,
+and `wl_pointer`, including descriptor-backed XKB keymaps.
 
 * Layout
 
@@ -28,6 +29,11 @@ xdg-positioner/xdg-popup.
 | =elwl-shm.el= | wl_shm pools, buffers, release tracking, temp-file backing |
 | =elwl-layer-shell.el= | wlr-layer-shell bind/create/configure helpers |
 | =elwl-xdg.el= | xdg_wm_base, xdg_surface, xdg_toplevel, positioner, popup helpers |
+| =elwl-input.el= | Shared input helpers, enum/array/fd decoding |
+| =elwl-output.el= | wl_output geometry/mode/scale/name/description |
+| =elwl-seat.el= | wl_seat capabilities/name and device creation |
+| =elwl-keyboard.el= | wl_keyboard keymap fd, key/modifier/repeat state |
+| =elwl-pointer.el= | wl_pointer enter/motion/button/axis events |
 | =protocols/wayland.xml= | Vendored core Wayland protocol |
 | =protocols/wlr-layer-shell-unstable-v1.xml= | Vendored layer-shell protocol |
 | =protocols/xdg-shell.xml= | Vendored stable xdg-shell protocol |
@@ -38,6 +44,7 @@ xdg-positioner/xdg-popup.
 | =test/elwl-connection-test.el= | ERT tests for connection/registry/roundtrip |
 | =test/elwl-w3-test.el= | ERT tests for lifecycle, shm, frame callbacks, layer shell |
 | =test/elwl-xdg-test.el= | ERT tests for xdg toplevel, positioner, and popup |
+| =test/elwl-input-test.el= | ERT tests for output, seat, keyboard, and pointer |
 | =demo/elwl-layer-shell-demo.el= | Live layer-shell configure/commit smoke test |
 | =demo/elwl-xdg-demo.el= | Live xdg toplevel + popup smoke test |
 | =scripts/checkdoc.el= | Batch checkdoc runner |
@@ -102,8 +109,9 @@ xdg-positioner/xdg-popup.
 maak test
 #+end_src
 
-There are 29 ERT tests: 12 protocol/wire, 7 connection/registry, 7
-lifecycle/shm/layer-shell, and 3 xdg toplevel/positioner/popup tests.  The connection, W3, and
+There are 32 ERT tests: 12 protocol/wire, 7 connection/registry, 7
+lifecycle/shm/layer-shell, 3 xdg toplevel/positioner/popup, and 3 input/output
+tests.  The connection, W3, and
 xdg tests use the Python fixture server and therefore need the `fd-fairy`
 module.  By default `maak` looks for it in
 `../process-send-message`; override with `ELWL_FD_FAIRY_DIR` or `FD_FAIRY_MODULE`:
@@ -115,7 +123,7 @@ ELWL_FD_FAIRY_DIR=/path/to/process-send-message maak test
 The protocol tests are hermetic and can be run without the native module via
 `maak test-protocol`; one optional test parses the installed `wayland.xml` and
 pins the real `create-pool`/`keymap` layouts.  `maak test-xdg` runs just the
-xdg-shell suite.
+xdg-shell suite, and `maak test-input` runs the seat/input/output suite.
 
 * Linting
 
@@ -135,6 +143,8 @@ buffer release and frame callbacks, against the fixture server.  The xdg suite
 covers ping/pong, xdg_surface configure/ack, toplevel width/height/states,
 configure bounds, wm capabilities, metadata requests, shm commit, close,
 positioner configuration, popup configure/ack, repositioning, and popup_done.
+The input suite covers output metadata, seat capabilities/name, the keyboard
+keymap fd and key state, and pointer enter/motion/button/axis/frame events.
 
 * Live layer-shell smoke test
 
@@ -196,5 +206,10 @@ During development, point `load-path` at the module repository and set
 - The xdg module covers xdg_wm_base (including automatic ping/pong),
   xdg_surface configure/ack, xdg_toplevel metadata/state/close, and
   xdg positioners/popups (configure, ack, reposition, popup_done).  Popup
-  grabs are available but require a wl_seat object from a later input module.
+  grabs require a wl_seat object, which is now available from =elwl-seat.el=.
+- The input modules expose Wayland-level events and the XKB keymap.  They do
+  not yet translate keys into Emacs key events or implement focus/grab policy.
+- =libseat= is a session/seat-management library used by compositors, not a
+  Wayland client protocol.  W4 uses =wl_seat=; libseat integration is out of
+  scope for this client.
 - The license is GPLv3; see =COPYING=.
