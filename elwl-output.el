@@ -89,6 +89,42 @@
 
 (defalias 'elwl-output-list 'elwl-output-bind-all)
 
+(defun elwl-output-sync (registry &optional callback)
+  "Bind new wl_output globals and release removed ones.
+CALLBACK, when non-nil, is called as (CALLBACK ACTION OUTPUT), where ACTION is
+`added' or `removed'.  Existing wrappers are reused.  Return the current list."
+  (let* ((connection (elwl-object-connection registry))
+         (known (gethash registry (elwl-connection-outputs connection)))
+         (globals (elwl-registry-find-all registry 'wl-output))
+         (names (mapcar (lambda (global) (plist-get global :name)) globals))
+         (current nil))
+    (dolist (entry known)
+      (unless (memq (car entry) names)
+        (elwl-output-release (cdr entry))
+        (when callback (funcall callback 'removed (cdr entry)))))
+    (dolist (global globals)
+      (let* ((name (plist-get global :name))
+             (entry (assq name known)))
+        (if entry
+            (push entry current)
+          (let ((output (elwl-output-bind-global registry global)))
+            (push (cons name output) current)
+            (when callback (funcall callback 'added output))))))
+    (setq current (nreverse current))
+    (puthash registry current (elwl-connection-outputs connection))
+    (mapcar #'cdr current)))
+
+(defun elwl-output-watch (registry &optional callback)
+  "Synchronize outputs on registry global/global-remove events.
+Call once per REGISTRY; calls `elwl-output-sync' immediately."
+  (elwl-object-add-listener
+   registry 'global
+   (lambda (_object _arguments) (elwl-output-sync registry callback)))
+  (elwl-object-add-listener
+   registry 'global-remove
+   (lambda (_object _arguments) (elwl-output-sync registry callback)))
+  (elwl-output-sync registry callback))
+
 (defun elwl-output-release (output)
   "Release OUTPUT."
   (elwl-object-destroy (elwl-output-object output)))

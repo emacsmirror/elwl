@@ -39,6 +39,7 @@
   (objects (make-hash-table :test #'eql) :read-only t)
   (globals (make-hash-table :test #'eql) :read-only t)
   (global-objects (make-hash-table :test #'eql) :read-only t)
+  (outputs (make-hash-table :test #'eq) :read-only t)
   (next-id 2 :type integer)
   (free-ids nil :type list)
   (display nil)

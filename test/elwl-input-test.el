@@ -410,6 +410,9 @@
                   (let ((outputs (elwl-output-bind-all registry 4)))
                     (should (= (length outputs) 2))
                     (should (cl-every #'elwl-output-p outputs)))
+                  (let ((synced (elwl-output-sync registry)))
+                    (should (= (length synced) 2))
+                    (should (eq (car synced) (car (elwl-output-sync registry)))))
                   (let* ((global (car (elwl-registry-find-all
                                        registry 'wl-output)))
                          (output (elwl-output-bind-global registry global 4)))
