@@ -29,8 +29,11 @@
 (require 'elwl-protocol)
 (require 'elwl-object)
 
-(defvar bindat-idx 0)
-(defvar bindat-raw "")
+;; bindat's generated codec functions use these two dynamic variables.  They
+;; are compile-time/runtime support, not package API; keep them inside
+;; `eval-and-compile' so package-lint does not treat them as unprefixed
+;; package definitions.
+(eval-and-compile (defvar bindat-idx 0) (defvar bindat-raw ""))
 
 (defvar elwl-wire--cache (make-hash-table :test #'eq)
   "Cache of message descriptor -> (LENGTH PACK UNPACK) functions.")
@@ -65,7 +68,7 @@ clears the wire codec cache."
   (eq elwl-native-endian 'little))
 
 (defun elwl-wire--field (name suffix)
-  "Return the symbol NAME-SUFFIX for a generated wire field."
+  "Return the field symbol formed by appending SUFFIX to NAME."
   (intern (concat (symbol-name name) "-" suffix)))
 
 (defun elwl-wire--args (message)
@@ -194,7 +197,7 @@ through the owning protocol."
       (and name (elwl-interface-enum interface name)))))
 
 (defun elwl-wire--enum-value (interface arg value)
-  "Return the integer wire value for enum ARG and VALUE."
+  "Return the integer wire value for VALUE of enum ARG on INTERFACE."
   (cond
    ((integerp value) value)
    ((symbolp value)
@@ -209,13 +212,13 @@ through the owning protocol."
            (elwl-arg-name arg) value))))
 
 (defun elwl-wire--enum-name (interface arg value)
-  "Return the enum symbol for wire VALUE of ARG, or VALUE if unknown."
+  "Return the enum symbol for VALUE of ARG on INTERFACE, or VALUE if unknown."
   (let* ((enum (elwl-wire--enum interface arg))
          (entry (and enum (elwl-enum-entry-by-value enum value))))
     (if entry (elwl-enum-entry-name entry) value)))
 
 (defun elwl-wire--prepare (interface message arguments)
-  "Return a normalized copy of ARGUMENTS for packing MESSAGE."
+  "Return a normalized copy of ARGUMENTS for MESSAGE on INTERFACE."
   (let ((arguments (copy-tree arguments)))
     (dolist (arg (elwl-wire--args message))
       (let* ((name (elwl-arg-name arg))
@@ -277,7 +280,7 @@ through the owning protocol."
            collect (alist-get (elwl-arg-name arg) arguments)))
 
 (defun elwl-wire--postprocess (interface message arguments fds)
-  "Convert unpacked ARGUMENTS of MESSAGE using FDS.
+  "Convert unpacked ARGUMENTS of MESSAGE on INTERFACE using FDS.
 Return (ARGUMENTS . REMAINING-FDS); descriptors for later messages stay in
 the queue."
   (let ((fds (copy-sequence fds)))
@@ -347,6 +350,7 @@ stay in the queue."
   (length nil :type integer :read-only t))
 
 (defun elwl-wire--header-spec ()
+  "Return the bindat spec for a Wayland header."
   (let ((le (elwl--le)))
     `((object-id uint 32 ,le)
       (opcode uint 16 ,le)
@@ -406,7 +410,7 @@ Return (MESSAGES . REST), where MESSAGES is a list of
 
 (defun elwl-wire-pack-message (interface object-id request arguments)
   "Pack a complete message for INTERFACE, OBJECT-ID, and REQUEST.
-Return (BYTES . FDS)."
+ARGUMENTS is the request argument alist.  Return (BYTES . FDS)."
   (pcase-let ((`(,body . ,fds)
                (elwl-wire-pack interface request arguments)))
     (cons (concat (elwl-wire-encode-header object-id

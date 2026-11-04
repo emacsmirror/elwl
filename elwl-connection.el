@@ -208,7 +208,7 @@
      (elwl-connection--record-error connection (list 'internal err)))))
 
 (defun elwl-connection--sentinel (connection _process event)
-  "Mark CONNECTION closed on non-open transport events."
+  "Mark CONNECTION closed on non-open transport EVENT."
   (unless (string-prefix-p "open" event)
     (setf (elwl-connection-closed connection) t)))
 
@@ -219,7 +219,7 @@ WAYLAND_DISPLAY under XDG_RUNTIME_DIR.  Return an `elwl-connection'."
   (when (elwl-protocol-p protocols)
     (setq protocols (list protocols)))
   (unless protocols
-    (error "elwl-connect requires at least one protocol"))
+    (error "At least one protocol is required"))
   (elwl-wire-prepare-codecs protocols)
   (let* ((socket (or socket (elwl--default-socket)))
          (connection (elwl-connection--make

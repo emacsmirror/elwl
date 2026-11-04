@@ -16,6 +16,7 @@ There is no shm/xdg surface layer yet; that is W2.
 
 | File | Purpose |
 |------+---------|
+| =elwl.el= | Package main file and entry point |
 | =elwl-protocol.el= | XML -> protocol/interface/event/request/enum data |
 | =elwl-wire.el= | Native-endian Wayland encoding, fd/array/fixed/string handling, framing |
 | =elwl-connection.el= | Transport, object table, id allocation, dispatch, roundtrip, errors |
@@ -26,7 +27,9 @@ There is no shm/xdg surface layer yet; that is W2.
 | =test/fixtures/fixture_wayland_server.py= | Python Wayland fixture server |
 | =test/elwl-protocol-test.el= | ERT tests for parsing and wire bytes |
 | =test/elwl-connection-test.el= | ERT tests for connection/registry/roundtrip |
-| =maak.scm= | =maak compile= / =maak test= / =maak test-protocol= / =maak test-connection= |
+| =scripts/checkdoc.el= | Batch checkdoc runner |
+| =scripts/package-lint.el= | Batch package-lint runner |
+| =maak.scm= | =maak compile= / =maak test= / =maak checkdoc= / =maak package-lint= |
 
 * What W0 covers
 
@@ -98,6 +101,16 @@ ELWL_UDP_DIR=/path/to/process-send-message maak test
 The protocol tests are hermetic and can be run without the native module via
 `maak test-protocol`; one optional test parses the installed `wayland.xml` and
 pins the real `create-pool`/`keymap` layouts.
+
+* Linting
+
+#+begin_src shell
+maak checkdoc       # checkdoc over the package sources
+maak package-lint   # package-lint over the package sources
+maak check          # both
+#+end_src
+
+`package-lint` uses `elwl.el` as `package-lint-main-file`.
 
 W1 was also checked against the running compositor: 42 globals, and binding
 `wl_compositor` v4 and `wl_shm` v1 succeeded.  The optional real-XML test also

@@ -78,7 +78,7 @@
   (source nil :type (or null string) :read-only t))
 
 (defun elwl--intern (string)
-  "Intern a Wayland XML name, replacing underscores with hyphens."
+  "Intern STRING as a Wayland XML name, replacing underscores with hyphens."
   (when string
     (intern (string-replace "_" "-" string))))
 
@@ -94,6 +94,7 @@ Return DEFAULT if STRING is nil."
    (t (string-to-number string))))
 
 (defun elwl--bool (string)
+  "Return non-nil if STRING is the XML boolean \"true\"."
   (equal string "true"))
 
 (defun elwl--children (node tag)
@@ -104,6 +105,7 @@ Return DEFAULT if STRING is nil."
               (dom-children node)))
 
 (defun elwl--parse-arg (node)
+  "Parse the XML NODE for one Wayland argument."
   (elwl-arg--make
    :name (elwl--intern (dom-attr node 'name))
    :type (intern (dom-attr node 'type))
@@ -113,9 +115,11 @@ Return DEFAULT if STRING is nil."
    :summary (dom-attr node 'summary)))
 
 (defun elwl--parse-args (node)
+  "Parse the arg children of NODE."
   (mapcar #'elwl--parse-arg (elwl--children node 'arg)))
 
 (defun elwl--parse-enum (node)
+  "Parse the enum NODE."
   (elwl-enum--make
    :name (elwl--intern (dom-attr node 'name))
    :entries
@@ -127,6 +131,7 @@ Return DEFAULT if STRING is nil."
            (elwl--children node 'entry))))
 
 (defun elwl--parse-event (node opcode)
+  "Parse event NODE at OPCODE."
   (elwl-event--make
    :name (elwl--intern (dom-attr node 'name))
    :opcode opcode
@@ -135,6 +140,7 @@ Return DEFAULT if STRING is nil."
    :summary (dom-attr node 'summary)))
 
 (defun elwl--parse-request (node opcode)
+  "Parse request NODE at OPCODE."
   (elwl-request--make
    :name (elwl--intern (dom-attr node 'name))
    :opcode opcode
@@ -144,6 +150,7 @@ Return DEFAULT if STRING is nil."
    :summary (dom-attr node 'summary)))
 
 (defun elwl--parse-interface (node)
+  "Parse interface NODE."
   (let ((events (elwl--children node 'event))
         (requests (elwl--children node 'request)))
     (elwl-interface--make

@@ -25,7 +25,7 @@
   (intern (string-replace "_" "-" interface)))
 
 (defun elwl-registry--global (registry arguments)
-  "Record a wl_registry.global event."
+  "Record a wl_registry.global ARGUMENTS event for REGISTRY."
   (let ((connection (elwl-object-connection registry)))
     (puthash (alist-get 'name arguments)
              (list :name (alist-get 'name arguments)
@@ -34,7 +34,7 @@
              (elwl-connection-globals connection))))
 
 (defun elwl-registry--global-remove (registry arguments)
-  "Handle a wl_registry.global_remove event."
+  "Handle a wl_registry.global_remove ARGUMENTS event for REGISTRY."
   (let ((connection (elwl-object-connection registry)))
     (remhash (alist-get 'name arguments)
              (elwl-connection-globals connection))))
@@ -58,7 +58,7 @@
     (hash-table-values (elwl-connection-globals connection))))
 
 (defun elwl-registry-find (registry interface)
-  "Return the global for INTERFACE (symbol or string), or nil."
+  "Return the global for INTERFACE (symbol or string) on REGISTRY, or nil."
   (let ((wire (elwl-registry--wire-name interface)))
     (cl-find-if (lambda (global)
                   (equal (plist-get global :interface) wire))

@@ -2,7 +2,7 @@
   #:declarative? #t
   #:use-module (ice-9 format)
   #:use-module (maak maak)
-  #:export (default all compile test test-protocol test-connection clean))
+  #:export (default all compile test test-protocol test-connection checkdoc package-lint check clean))
 
 (define emacs (or (getenv "EMACS") "emacs"))
 (define udp-dir
@@ -11,11 +11,14 @@
   (or (getenv "UDP_MODULE")
       (string-append udp-dir "/target/debug/libprocess_send_message.so")))
 (define source-files
-  '("elwl-protocol.el"
+  '("elwl.el"
+    "elwl-protocol.el"
     "elwl-object.el"
     "elwl-wire.el"
     "elwl-connection.el"
     "elwl-registry.el"))
+(define source-args
+  "elwl.el elwl-protocol.el elwl-object.el elwl-wire.el elwl-connection.el elwl-registry.el")
 (define protocol-test "test/elwl-protocol-test.el")
 (define connection-test "test/elwl-connection-test.el")
 
@@ -55,9 +58,24 @@ or UDP_MODULE must point at a built module."
   (test-protocol)
   (test-connection))
 
+(define (checkdoc)
+  "Run checkdoc over the package sources."
+  ($ (list (format #f "~a -Q --batch -L . -l scripts/checkdoc.el ~a"
+                   emacs source-args))))
+
+(define (package-lint)
+  "Run package-lint over the package sources."
+  ($ (list (format #f "~a -Q --batch -L . -l scripts/package-lint.el ~a"
+                   emacs source-args))))
+
+(define (check)
+  "Run checkdoc and package-lint."
+  (checkdoc)
+  (package-lint))
+
 (define (clean)
   "Remove byte-compiled files."
-  ($ (list "rm -f *.elc test/*.elc")))
+  ($ (list "rm -f *.elc test/*.elc scripts/*.elc")))
 
 (define (all)
   "Default target."
