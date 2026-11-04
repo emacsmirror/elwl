@@ -223,5 +223,18 @@
               (delete-process server))))
       (delete-directory directory t))))
 
+(ert-deftest elwl-connection-interface-multiple-protocols ()
+  "Interface lookup over multiple protocols is non-destructive.
+A destructive append makes the second lookup circular."
+  (let* ((second (elwl-protocol-load-file
+                  (expand-file-name "fixtures/test-protocol.xml"
+                                    elwl-connection-test--directory)))
+         (connection (elwl-connection--make
+                      :protocols (append elwl-connection-test--protocols
+                                         (list second)))))
+    (should (elwl-connection-interface connection 'wl-display))
+    (should (elwl-connection-interface connection 'wl-test-child))
+    (should (elwl-connection-interface connection 'wl-test-child))
+    (should (elwl-connection-interface connection 'wl-display))))
 (provide 'elwl-connection-test)
 ;;; elwl-connection-test.el ends here

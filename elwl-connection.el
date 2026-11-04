@@ -57,9 +57,12 @@
 
 (defun elwl-connection-interface (connection name)
   "Return the interface descriptor NAME from CONNECTION, or nil."
+  ;; Do not use mapcan here: it destructively appends the protocols'
+  ;; interface lists, so a second lookup can make the list circular.
   (cl-find name
-           (mapcan #'elwl-protocol-interfaces
-                   (elwl-connection-protocols connection))
+           (apply #'append
+                  (mapcar #'elwl-protocol-interfaces
+                          (elwl-connection-protocols connection)))
            :key #'elwl-interface-name :test #'eq))
 
 (defun elwl-connection-object (connection id)
