@@ -244,14 +244,13 @@ or `user'."
 (defun elwl-connection--sentinel (connection _process event)
   "Mark CONNECTION closed and retain the transport error on EVENT."
   (unless (string-prefix-p "open" event)
-    (unless (elwl-connection-closed connection)
-      (setf (elwl-connection-closed connection) t)
-      (elwl-connection--record-error
-       connection
-       (list 'transport
-             (format "Wayland connection closed: %s" event)))
-      (elwl-stop connection)
-      (elwl-connection--notify-disconnect connection 'transport))))
+    (setf (elwl-connection-closed connection) t)
+    (elwl-connection--record-error
+     connection
+     (list 'transport
+           (format "Wayland connection closed: %s" event)))
+    (elwl-stop connection)
+    (elwl-connection--notify-disconnect connection 'transport)))
 
 (defun elwl-connect (protocols &optional socket)
   "Connect to the Wayland compositor for PROTOCOLS.
@@ -328,6 +327,7 @@ INTERVAL defaults to `elwl-pump-interval'.  Return the timer.  Call
   (unless (elwl-connection-p connection)
     (signal 'wrong-type-argument (list 'elwl-connection-p connection)))
   (unless (elwl-connection-live-p connection)
+    (elwl-connection--sentinel connection nil "closed")
     (signal 'elwl-transport-error
             (list "Wayland connection is not open")))
   (elwl-stop connection)
@@ -375,10 +375,15 @@ least one message was dispatched.  Signal `elwl-protocol-error' or
   (unless (elwl-connection-p connection)
     (signal 'wrong-type-argument (list 'elwl-connection-p connection)))
   (unless (elwl-connection-live-p connection)
+    (elwl-connection--sentinel connection nil "closed")
     (signal 'elwl-transport-error
             (list "Wayland connection is not open")))
   (let ((before (elwl-connection-dispatched connection)))
-    (unix-domain-process-accept (elwl-connection-process connection) timeout)
+    (condition-case err
+        (unix-domain-process-accept (elwl-connection-process connection) timeout)
+      (error
+       (elwl-connection--sentinel connection nil "closed")
+       (signal (car err) (cdr err))))
     (elwl-connection--parse connection)
     (let ((pending (elwl-connection-error connection)))
       (when pending
@@ -388,6 +393,7 @@ least one message was dispatched.  Signal `elwl-protocol-error' or
           ('transport (signal 'elwl-transport-error (cdr pending)))
           (_ (signal 'elwl-error (list pending))))))
     (unless (elwl-connection-live-p connection)
+      (elwl-connection--sentinel connection nil "closed")
       (signal 'elwl-transport-error
               (list "Wayland connection closed")))
     (> (elwl-connection-dispatched connection) before)))

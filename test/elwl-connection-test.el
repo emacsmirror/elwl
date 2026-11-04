@@ -202,6 +202,9 @@
               (elwl-disconnect connection))))
       (delete-directory directory t))))
 
+(defvar elwl-connection-test--close-event nil
+  "Last disconnect event captured by the transport-close test.")
+
 (ert-deftest elwl-transport-close ()
   "A closed transport signals elwl-transport-error and runs the close hook."
   (let* ((directory (make-temp-file "elwl-w1-" t))
@@ -214,19 +217,28 @@
               (progn
                 (should (elwl-connection-test--wait-for
                          (lambda () (file-exists-p socket-path)) 5))
-                (let ((connection (elwl-connection-test--connect socket-path))
-                      (closed nil))
-                  (let ((hook (lambda (conn reason)
-                                (setq closed (list conn reason)))))
-                    (add-hook 'elwl-disconnect-hook hook)
-                    (unwind-protect
-                        (progn
-                          (should-error (elwl-dispatch connection 0.5)
-                                        :type 'elwl-transport-error)
-                          (should (eq (car closed) connection))
-                          (should (eq (cadr closed) 'transport)))
-                      (remove-hook 'elwl-disconnect-hook hook)
-                      (elwl-disconnect connection)))))
+                (let ((hook (lambda (conn reason)
+                              (setq elwl-connection-test--close-event
+                                    (list conn reason)))))
+                  (setq elwl-connection-test--close-event nil)
+                  (add-hook 'elwl-disconnect-hook hook)
+                  (unwind-protect
+                      (let ((connection (elwl-connection-test--connect
+                                         socket-path)))
+                        (unwind-protect
+                            (progn
+                              (should-error (elwl-dispatch connection 0.5)
+                                            :type 'elwl-transport-error)
+                              (should (elwl-connection-test--wait-for
+                                       (lambda ()
+                                         elwl-connection-test--close-event)
+                                       2))
+                              (should (eq (car elwl-connection-test--close-event)
+                                          connection))
+                              (should (eq (cadr elwl-connection-test--close-event)
+                                          'transport)))
+                          (elwl-disconnect connection)))
+                    (remove-hook 'elwl-disconnect-hook hook))))
             (when (process-live-p server)
               (delete-process server))))
       (delete-directory directory t))))
