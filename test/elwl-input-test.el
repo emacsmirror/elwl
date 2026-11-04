@@ -22,6 +22,7 @@
 (require 'elwl-seat)
 (require 'elwl-keyboard)
 (require 'elwl-pointer)
+(require 'elwl-input-policy)
 
 (defconst elwl-input-test--directory
   (file-name-directory (or load-file-name buffer-file-name)))
@@ -231,6 +232,165 @@
                   (elwl-seat-release seat)))
               (elwl-disconnect connection))))
       (delete-directory directory t))))
+
+
+(ert-deftest elwl-input-focus-and-grab-redirection ()
+  "Fixture-driven focus changes and keyboard/pointer grab redirection."
+  (let* ((directory (make-temp-file "elwl-input-policy-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "records.jsonl" directory)))
+    (unwind-protect
+        (elwl-input-test--with-server socket-path result-path
+          (let ((connection (elwl-input-test--connect socket-path)))
+            (unwind-protect
+                (let* ((registry (elwl-get-registry connection)))
+                  (elwl-roundtrip connection)
+                  (let* ((compositor (elwl-registry-bind
+                                      registry 'wl-compositor 4))
+                         (surface-a (elwl-compositor-create-surface compositor))
+                         (surface-b (elwl-compositor-create-surface compositor))
+                         (test-object (elwl-registry-bind
+                                       registry 'wl-test 1))
+                         (seat (elwl-seat-bind registry 9))
+                         (policy (elwl-input-policy-create seat))
+                         (keyboard (elwl-seat-keyboard seat))
+                         (pointer (elwl-seat-pointer seat))
+                         (keyboard-object (elwl-keyboard-object keyboard))
+                         (pointer-object (elwl-pointer-object pointer))
+                         (events nil)
+                         (handler-a (lambda (event)
+                                      (push (list 'a event) events)))
+                         (handler-b (lambda (event)
+                                      (push (list 'b event) events))))
+                    ;; Consume the initial get_keyboard/get_pointer events.
+                    (elwl-input-test--pump
+                     connection
+                     (lambda () (elwl-keyboard-keymap keyboard))
+                     2)
+                    (setq events nil)
+                    (elwl-input-policy-register-surface
+                     policy surface-a handler-a)
+                    (elwl-input-policy-register-surface
+                     policy surface-b handler-b)
+
+                    ;; Keyboard focus A.
+                    (elwl-request test-object 'kb-enter
+                                  (list (cons 'keyboard keyboard-object)
+                                        (cons 'surface surface-a)
+                                        (cons 'serial 10)))
+                    (should (elwl-input-test--pump
+                             connection
+                             (lambda ()
+                               (eq (elwl-input-policy-keyboard-focus policy)
+                                   surface-a))
+                             2))
+                    (elwl-request test-object 'kb-key
+                                  (list (cons 'keyboard keyboard-object)
+                                        (cons 'serial 11)
+                                        (cons 'time 100)
+                                        (cons 'key 30)
+                                        (cons 'state 'pressed)))
+                    (should (elwl-input-test--pump
+                             connection (lambda () events) 2))
+                    (should (eq (caar events) 'a))
+
+                    ;; Keyboard focus changes to B.
+                    (setq events nil)
+                    (elwl-request test-object 'kb-enter
+                                  (list (cons 'keyboard keyboard-object)
+                                        (cons 'surface surface-b)
+                                        (cons 'serial 12)))
+                    (should (elwl-input-test--pump
+                             connection
+                             (lambda ()
+                               (eq (elwl-input-policy-keyboard-focus policy)
+                                   surface-b))
+                             2))
+                    (elwl-request test-object 'kb-key
+                                  (list (cons 'keyboard keyboard-object)
+                                        (cons 'serial 13)
+                                        (cons 'time 101)
+                                        (cons 'key 31)
+                                        (cons 'state 'pressed)))
+                    (should (elwl-input-test--pump
+                             connection (lambda () events) 2))
+                    (should (eq (caar events) 'b))
+
+                    ;; Grab A while focused on B.
+                    (setq events nil)
+                    (elwl-input-policy-grab policy surface-a)
+                    (elwl-request test-object 'kb-key
+                                  (list (cons 'keyboard keyboard-object)
+                                        (cons 'serial 14)
+                                        (cons 'time 102)
+                                        (cons 'key 32)
+                                        (cons 'state 'pressed)))
+                    (should (elwl-input-test--pump
+                             connection (lambda () events) 2))
+                    (should (eq (caar events) 'a))
+                    (elwl-input-policy-ungrab policy)
+
+                    ;; Releasing the grab exposes focus B again.
+                    (setq events nil)
+                    (elwl-request test-object 'kb-key
+                                  (list (cons 'keyboard keyboard-object)
+                                        (cons 'serial 15)
+                                        (cons 'time 103)
+                                        (cons 'key 33)
+                                        (cons 'state 'pressed)))
+                    (should (elwl-input-test--pump
+                             connection (lambda () events) 2))
+                    (should (eq (caar events) 'b))
+
+                    ;; Pointer focus A.
+                    (elwl-request test-object 'ptr-enter
+                                  (list (cons 'pointer pointer-object)
+                                        (cons 'surface surface-a)
+                                        (cons 'serial 20)
+                                        (cons 'x 1.5)
+                                        (cons 'y 2.5)))
+                    (should (elwl-input-test--pump
+                             connection
+                             (lambda ()
+                               (eq (elwl-input-policy-pointer-focus policy)
+                                   surface-a))
+                             2))
+                    (setq events nil)
+                    (elwl-request test-object 'ptr-button
+                                  (list (cons 'pointer pointer-object)
+                                        (cons 'serial 21)
+                                        (cons 'time 104)
+                                        (cons 'button 272)
+                                        (cons 'state 'pressed)))
+                    (should (elwl-input-test--pump
+                             connection (lambda () events) 2))
+                    (should (eq (caar events) 'a))
+
+                    ;; Pointer grab B redirects while focus remains A.
+                    (setq events nil)
+                    (elwl-input-policy-grab policy surface-b)
+                    (elwl-request test-object 'ptr-button
+                                  (list (cons 'pointer pointer-object)
+                                        (cons 'serial 22)
+                                        (cons 'time 105)
+                                        (cons 'button 272)
+                                        (cons 'state 'pressed)))
+                    (should (elwl-input-test--pump
+                             connection (lambda () events) 2))
+                    (should (eq (caar events) 'b))
+                    (elwl-input-policy-ungrab policy)
+                    (setq events nil)
+                    (elwl-request test-object 'ptr-button
+                                  (list (cons 'pointer pointer-object)
+                                        (cons 'serial 23)
+                                        (cons 'time 106)
+                                        (cons 'button 272)
+                                        (cons 'state 'pressed)))
+                    (should (elwl-input-test--pump
+                             connection (lambda () events) 2))
+                    (should (eq (caar events) 'a)))
+                (elwl-disconnect connection))))
+      (delete-directory directory t)))))
 
 (provide 'elwl-input-test)
 ;;; elwl-input-test.el ends here

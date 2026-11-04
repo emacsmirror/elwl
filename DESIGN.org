@@ -353,7 +353,8 @@ focus, grabs, and text input are not just another protocol module.
 - =elwl-pointer.el=: enter/motion/button/axis/frame plus versioned axis
   events.
 - =test/elwl-input-test.el= covers output metadata, seat capabilities/name,
-  keymap fd handling, key state, and pointer events through the fixture.
+  keymap fd handling, key state, pointer events, fixture-driven focus
+  changes, and keyboard/pointer grab redirection.
 - =elwl-xkb.el= parses the keycode/symbol subset of the compositor keymap and
   translates keycode + level + modifiers to an Emacs key sequence.
 - =elwl-input-policy.el= tracks keyboard/pointer focus, routes events to

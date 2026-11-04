@@ -238,6 +238,76 @@ def main() -> int:
                 record("xdg_popup_done", id=popup_id)
             return
 
+        if test_id is not None and object_id == test_id and opcode == 4:
+            # wl_test.kb_enter
+            keyboard_id = u32(body, 0)
+            surface_id = u32(body, 4)
+            serial = u32(body, 8)
+            event(keyboard_id, 1,
+                  struct.pack("<II", serial, surface_id) + pack_array([]))
+            record("test_kb_enter", keyboard=keyboard_id,
+                   surface=surface_id, serial=serial)
+            return
+
+        if test_id is not None and object_id == test_id and opcode == 5:
+            # wl_test.kb_leave
+            keyboard_id = u32(body, 0)
+            surface_id = u32(body, 4)
+            serial = u32(body, 8)
+            event(keyboard_id, 2, struct.pack("<II", serial, surface_id))
+            record("test_kb_leave", keyboard=keyboard_id,
+                   surface=surface_id, serial=serial)
+            return
+
+        if test_id is not None and object_id == test_id and opcode == 6:
+            # wl_test.kb_key
+            keyboard_id = u32(body, 0)
+            serial = u32(body, 4)
+            time = u32(body, 8)
+            key = u32(body, 12)
+            state = u32(body, 16)
+            event(keyboard_id, 3,
+                  struct.pack("<IIII", serial, time, key, state))
+            record("test_kb_key", keyboard=keyboard_id, serial=serial,
+                   time=time, key=key, state=state)
+            return
+
+        if test_id is not None and object_id == test_id and opcode == 7:
+            # wl_test.ptr_enter
+            pointer_id = u32(body, 0)
+            surface_id = u32(body, 4)
+            serial = u32(body, 8)
+            x = s32(body, 12)
+            y = s32(body, 16)
+            event(pointer_id, 0,
+                  struct.pack("<IIii", serial, surface_id, x, y))
+            record("test_ptr_enter", pointer=pointer_id,
+                   surface=surface_id, serial=serial, x=x, y=y)
+            return
+
+        if test_id is not None and object_id == test_id and opcode == 8:
+            # wl_test.ptr_leave
+            pointer_id = u32(body, 0)
+            surface_id = u32(body, 4)
+            serial = u32(body, 8)
+            event(pointer_id, 1, struct.pack("<II", serial, surface_id))
+            record("test_ptr_leave", pointer=pointer_id,
+                   surface=surface_id, serial=serial)
+            return
+
+        if test_id is not None and object_id == test_id and opcode == 9:
+            # wl_test.ptr_button
+            pointer_id = u32(body, 0)
+            serial = u32(body, 4)
+            time = u32(body, 8)
+            button = u32(body, 12)
+            state = u32(body, 16)
+            event(pointer_id, 3,
+                  struct.pack("<IIII", serial, time, button, state))
+            record("test_ptr_button", pointer=pointer_id, serial=serial,
+                   time=time, button=button, state=state)
+            return
+
         if xdg_wm_id is not None and object_id == xdg_wm_id:
             if opcode == 0:  # destroy
                 record("xdg_wm_destroy", id=object_id)

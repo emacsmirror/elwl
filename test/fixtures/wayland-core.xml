@@ -114,6 +114,42 @@
     <request name="popup_done">
       <arg name="popup" type="object" interface="xdg_popup"/>
     </request>
+    <request name="kb_enter">
+      <arg name="keyboard" type="object" interface="wl_keyboard"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="serial" type="uint"/>
+    </request>
+    <request name="kb_leave">
+      <arg name="keyboard" type="object" interface="wl_keyboard"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="serial" type="uint"/>
+    </request>
+    <request name="kb_key">
+      <arg name="keyboard" type="object" interface="wl_keyboard"/>
+      <arg name="serial" type="uint"/>
+      <arg name="time" type="uint"/>
+      <arg name="key" type="uint"/>
+      <arg name="state" type="uint" enum="wl_keyboard.key_state"/>
+    </request>
+    <request name="ptr_enter">
+      <arg name="pointer" type="object" interface="wl_pointer"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="serial" type="uint"/>
+      <arg name="x" type="fixed"/>
+      <arg name="y" type="fixed"/>
+    </request>
+    <request name="ptr_leave">
+      <arg name="pointer" type="object" interface="wl_pointer"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="serial" type="uint"/>
+    </request>
+    <request name="ptr_button">
+      <arg name="pointer" type="object" interface="wl_pointer"/>
+      <arg name="serial" type="uint"/>
+      <arg name="time" type="uint"/>
+      <arg name="button" type="uint"/>
+      <arg name="state" type="uint" enum="wl_pointer.button_state"/>
+    </request>
   </interface>
 
   <interface name="zwlr_layer_shell_v1" version="5">
@@ -522,7 +558,7 @@
       <arg name="serial" type="uint"/>
       <arg name="time" type="uint"/>
       <arg name="key" type="uint"/>
-      <arg name="state" type="uint" enum="key_state"/>
+      <arg name="state" type="uint" enum="wl_keyboard.key_state"/>
     </event>
     <event name="modifiers">
       <arg name="serial" type="uint"/>
@@ -572,7 +608,7 @@
       <arg name="serial" type="uint"/>
       <arg name="time" type="uint"/>
       <arg name="button" type="uint"/>
-      <arg name="state" type="uint" enum="button_state"/>
+      <arg name="state" type="uint" enum="wl_pointer.button_state"/>
     </event>
     <event name="axis">
       <arg name="time" type="uint"/>

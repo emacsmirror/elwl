@@ -47,7 +47,7 @@ focus/grab policy layer.
 | =test/elwl-connection-test.el= | ERT tests for connection/registry/roundtrip |
 | =test/elwl-w3-test.el= | ERT tests for lifecycle, shm, frame callbacks, layer shell |
 | =test/elwl-xdg-test.el= | ERT tests for xdg toplevel, positioner, and popup |
-| =test/elwl-input-test.el= | ERT tests for output, seat, keyboard, and pointer |
+| =test/elwl-input-test.el= | ERT tests for output, seat, keyboard, pointer, focus, and grabs |
 | =test/elwl-input-policy-test.el= | XKB translation and focus/grab tests |
 | =demo/elwl-layer-shell-demo.el= | Live layer-shell configure/commit smoke test |
 | =demo/elwl-xdg-demo.el= | Live xdg toplevel + popup smoke test |
@@ -114,8 +114,8 @@ focus/grab policy layer.
 maak test
 #+end_src
 
-There are 34 ERT tests: 12 protocol/wire, 7 connection/registry, 7
-lifecycle/shm/layer-shell, 3 xdg toplevel/positioner/popup, 3 input/output,
+There are 35 ERT tests: 12 protocol/wire, 7 connection/registry, 7
+lifecycle/shm/layer-shell, 3 xdg toplevel/positioner/popup, 4 input/output,
 and 2 translation/focus/grab tests.  The connection, W3, and
 xdg tests use the Python fixture server and therefore need the `fd-fairy`
 module.  By default `maak` looks for it in
@@ -150,7 +150,8 @@ covers ping/pong, xdg_surface configure/ack, toplevel width/height/states,
 configure bounds, wm capabilities, metadata requests, shm commit, close,
 positioner configuration, popup configure/ack, repositioning, and popup_done.
 The input suite covers output metadata, seat capabilities/name, the keyboard
-keymap fd and key state, and pointer enter/motion/button/axis/frame events.
+keymap fd and key state, pointer enter/motion/button/axis/frame events, and
+fixture-driven focus changes with keyboard/pointer grab redirection.
 The policy suite covers XKB keycode/level/modifier translation and the
 focus/grab routing stack.
 
