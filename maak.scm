@@ -2,7 +2,7 @@
   #:declarative? #t
   #:use-module (ice-9 format)
   #:use-module (maak maak)
-  #:export (default all compile test test-protocol test-connection checkdoc package-lint check clean))
+  #:export (default all compile test test-protocol test-connection test-w3 checkdoc package-lint check clean))
 
 (define emacs (or (getenv "EMACS") "emacs"))
 (define udp-dir
@@ -16,11 +16,15 @@
     "elwl-object.el"
     "elwl-wire.el"
     "elwl-connection.el"
-    "elwl-registry.el"))
+    "elwl-registry.el"
+    "elwl-surface.el"
+    "elwl-shm.el"
+    "elwl-layer-shell.el"))
 (define source-args
-  "elwl.el elwl-protocol.el elwl-object.el elwl-wire.el elwl-connection.el elwl-registry.el")
+  "elwl.el elwl-protocol.el elwl-object.el elwl-wire.el elwl-connection.el elwl-registry.el elwl-surface.el elwl-shm.el elwl-layer-shell.el")
 (define protocol-test "test/elwl-protocol-test.el")
 (define connection-test "test/elwl-connection-test.el")
+(define w3-test "test/elwl-w3-test.el")
 
 (define (compile)
   "Byte-compile the elwl sources.
@@ -52,11 +56,18 @@ or UDP_MODULE must point at a built module."
   ($ (list (format #f "UDP_MODULE=~a ~a -Q --batch -L . -L ~a -l ~a -f ert-run-tests-batch-and-exit"
                    udp-module emacs udp-dir connection-test))))
 
+(define (test-w3)
+  "Run the lifecycle/shm/layer-shell ERT suite."
+  (compile)
+  ($ (list (format #f "UDP_MODULE=~a ~a -Q --batch -L . -L ~a -l ~a -f ert-run-tests-batch-and-exit"
+                   udp-module emacs udp-dir w3-test))))
+
 (define (test)
-  "Run both ERT suites."
+  "Run all ERT suites."
   (compile)
   (test-protocol)
-  (test-connection))
+  (test-connection)
+  (test-w3))
 
 (define (checkdoc)
   "Run checkdoc over the package sources."

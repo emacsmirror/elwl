@@ -23,9 +23,10 @@
 ;; unix-domain-process dynamic module for AF_UNIX transport and SCM_RIGHTS
 ;; file-descriptor passing.
 ;;
-;; Current status: W1.  Protocol XML parsing, wire encoding, connections,
-;; objects, dispatch, roundtrips, and the registry are implemented.  The shm
-;; and xdg-shell surface layer is W2.
+;; Current status: W3.  Protocol XML parsing, wire encoding, connections,
+;; objects, dispatch, roundtrips, the registry, shm buffers, surface/frame
+;; callbacks, lifecycle cleanup, and wlr-layer-shell are implemented.
+;; xdg-shell/toplevel support is still pending.
 
 ;;; Code:
 
@@ -34,6 +35,9 @@
 (require 'elwl-object)
 (require 'elwl-connection)
 (require 'elwl-registry)
+(require 'elwl-surface)
+(require 'elwl-shm)
+(require 'elwl-layer-shell)
 
 (provide 'elwl)
 ;;; elwl.el ends here

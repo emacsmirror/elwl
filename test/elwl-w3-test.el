@@ -1,0 +1,342 @@
+;;; elwl-w3-test.el --- W3 lifecycle, shm, and layer-shell tests -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026  elwl contributors
+
+;; This file is part of elwl.
+
+;;; Commentary:
+
+;; W3 tests: object invalidation, listener removal, connection cleanup,
+;; shm pools/buffers and buffer release, frame callbacks, global_remove
+;; invalidation, and the wlr-layer-shell request/configure sequence.
+;;
+;; They use the Python fixture server and the unix-domain-process module.
+
+;;; Code:
+
+(require 'ert)
+(require 'bindat)
+(require 'json)
+(require 'seq)
+(require 'subr-x)
+(require 'elwl-connection)
+(require 'elwl-registry)
+(require 'elwl-surface)
+(require 'elwl-shm)
+(require 'elwl-layer-shell)
+
+(defconst elwl-w3-test--directory
+  (file-name-directory (or load-file-name buffer-file-name)))
+
+(defconst elwl-w3-test--fixture
+  (expand-file-name "fixtures/fixture_wayland_server.py"
+                    elwl-w3-test--directory))
+
+(defconst elwl-w3-test--protocol-file
+  (expand-file-name "fixtures/wayland-core.xml"
+                    elwl-w3-test--directory))
+
+(defvar elwl-w3-test--protocols
+  (list (elwl-protocol-load-file elwl-w3-test--protocol-file)))
+
+(defun elwl-w3-test--start-server (socket-path result-path)
+  "Start the fixture server on SOCKET-PATH, writing records to RESULT-PATH."
+  (make-process
+   :name "elwl-w3-fixture"
+   :command (list "python3" elwl-w3-test--fixture socket-path result-path)
+   :connection-type 'pipe
+   :noquery t
+   :buffer (generate-new-buffer " *elwl-w3-fixture*")))
+
+(defun elwl-w3-test--wait-for (predicate seconds)
+  "Wait up to SECONDS for PREDICATE."
+  (let ((deadline (+ (float-time) seconds)))
+    (while (and (not (funcall predicate)) (< (float-time) deadline))
+      (accept-process-output nil 0.02))
+    (funcall predicate)))
+
+(defmacro elwl-w3-test--with-server (socket-path result-path &rest body)
+  "Run BODY with a fixture server on SOCKET-PATH and RESULT-PATH."
+  (declare (indent 2))
+  `(let ((server (elwl-w3-test--start-server ,socket-path ,result-path)))
+     (unwind-protect
+         (progn
+           (should (elwl-w3-test--wait-for
+                    (lambda () (file-exists-p ,socket-path)) 5))
+           ,@body)
+       (when (process-live-p server)
+         (delete-process server)))))
+
+(defun elwl-w3-test--connect (socket-path)
+  "Connect to the fixture on SOCKET-PATH."
+  (elwl-connect elwl-w3-test--protocols socket-path))
+
+(defun elwl-w3-test--records (result-path)
+  "Return all JSON records written to RESULT-PATH."
+  (when (file-exists-p result-path)
+    (with-temp-buffer
+      (insert-file-contents result-path)
+      (goto-char (point-min))
+      (let (records)
+        (while (not (eobp))
+          (let ((line (buffer-substring-no-properties
+                       (line-beginning-position) (line-end-position))))
+            (unless (string-empty-p line)
+              (push (json-read-from-string line) records)))
+          (forward-line 1))
+        (nreverse records)))))
+
+(defun elwl-w3-test--records-of-kind (result-path kind)
+  "Return RESULT-PATH records whose kind is KIND."
+  (seq-filter (lambda (record)
+                (equal (alist-get 'kind record) kind))
+              (elwl-w3-test--records result-path)))
+
+(defun elwl-w3-test--dispatch-until (connection predicate seconds)
+  "Dispatch CONNECTION until PREDICATE is true or SECONDS elapse."
+  (let ((deadline (+ (float-time) seconds)))
+    (while (and (not (funcall predicate)) (< (float-time) deadline))
+      (elwl-dispatch connection 0.1)))
+  (funcall predicate))
+
+(ert-deftest elwl-object-listeners-and-invalidation ()
+  "Listeners are removable and destroyed objects ignore events."
+  (let* ((object (elwl-object--make :connection nil :id 5
+                                    :interface 'wl-test))
+         (calls nil)
+         (first (lambda (_object _arguments) (push 'first calls)))
+         (second (lambda (_object _arguments) (push 'second calls))))
+    (elwl-object-add-listener object 'done first)
+    (elwl-object-add-listener object 'done second)
+    (elwl-object-dispatch object 'done nil)
+    (should (equal calls '(first second)))
+    (elwl-object-remove-listener object 'done first)
+    (setq calls nil)
+    (elwl-object-dispatch object 'done nil)
+    (should (equal calls '(second)))
+    (elwl-object-invalidate object)
+    (setq calls nil)
+    (elwl-object-dispatch object 'done nil)
+    (should (null calls))
+    (should (elwl-object-destroyed object))))
+
+(ert-deftest elwl-shm-buffer-release-and-pool-file ()
+  "A committed shm buffer is released and its pool file is removable."
+  (let* ((directory (make-temp-file "elwl-w3-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "records.jsonl" directory)))
+    (unwind-protect
+        (elwl-w3-test--with-server socket-path result-path
+          (let ((connection (elwl-w3-test--connect socket-path)))
+            (unwind-protect
+                (let* ((registry (elwl-get-registry connection)))
+                  (elwl-roundtrip connection)
+                  (let* ((compositor (elwl-registry-bind
+                                      registry 'wl-compositor 4))
+                         (shm (elwl-registry-bind registry 'wl-shm 1))
+                         (surface (elwl-compositor-create-surface compositor))
+                         (pool (elwl-shm-create-pool shm (* 16 16 4)))
+                         (buffer (elwl-shm-pool-create-buffer pool 16 16)))
+                    (should (elwl-shm-buffer-busy-p buffer))
+                    (elwl-shm-buffer-fill buffer #x80ff0000)
+                    (should (= (file-attribute-size
+                                (file-attributes (elwl-shm-pool-file pool)))
+                               1024))
+                    (elwl-surface-attach surface
+                                         (elwl-shm-buffer-object buffer))
+                    (elwl-surface-damage surface 0 0 16 16)
+                    (elwl-surface-commit surface)
+                    (should (elwl-w3-test--dispatch-until
+                             connection
+                             (lambda ()
+                               (not (elwl-shm-buffer-busy-p buffer)))
+                             2))
+                    (let ((pools (elwl-w3-test--records-of-kind
+                                  result-path "pool"))
+                          (buffers (elwl-w3-test--records-of-kind
+                                    result-path "buffer"))
+                          (releases (elwl-w3-test--records-of-kind
+                                     result-path "buffer_release")))
+                      (should (= (length pools) 1))
+                      (should (= (alist-get 'size (car pools)) 1024))
+                      (should (= (alist-get 'fd_size (car pools)) 1024))
+                      (should (= (length buffers) 1))
+                      (should (= (alist-get 'stride (car buffers)) 64))
+                      (should (= (length releases) 1)))
+                    (elwl-shm-buffer-destroy buffer)
+                    (elwl-shm-pool-destroy pool)
+                    (should-not (file-exists-p (elwl-shm-pool-file pool)))))
+              (elwl-disconnect connection))))
+      (delete-directory directory t))))
+
+(ert-deftest elwl-surface-frame-callback ()
+  "A frame callback is dispatched and then deleted by the server."
+  (let* ((directory (make-temp-file "elwl-w3-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "records.jsonl" directory)))
+    (unwind-protect
+        (elwl-w3-test--with-server socket-path result-path
+          (let ((connection (elwl-w3-test--connect socket-path)))
+            (unwind-protect
+                (let* ((registry (elwl-get-registry connection)))
+                  (elwl-roundtrip connection)
+                  (let* ((compositor (elwl-registry-bind
+                                      registry 'wl-compositor 4))
+                         (surface (elwl-compositor-create-surface compositor))
+                         (done nil)
+                         (callback (elwl-surface-frame-callback
+                                    surface
+                                    (lambda (_callback _arguments)
+                                      (setq done t)))))
+                    (should (elwl-w3-test--dispatch-until
+                             connection (lambda () done) 2))
+                    (elwl-dispatch connection 0.1)
+                    (should-not (elwl-connection-object
+                                 connection (elwl-object-id callback)))
+                    (should (= (length (elwl-w3-test--records-of-kind
+                                        result-path "frame"))
+                               1))))
+              (elwl-disconnect connection))))
+      (delete-directory directory t))))
+
+(ert-deftest elwl-layer-shell-configure-and-commit ()
+  "Create a layer surface, configure/ack it, and commit a buffer."
+  (let* ((directory (make-temp-file "elwl-w3-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "records.jsonl" directory)))
+    (unwind-protect
+        (elwl-w3-test--with-server socket-path result-path
+          (let ((connection (elwl-w3-test--connect socket-path)))
+            (unwind-protect
+                (let* ((registry (elwl-get-registry connection)))
+                  (elwl-roundtrip connection)
+                  (let* ((compositor (elwl-registry-bind
+                                      registry 'wl-compositor 4))
+                         (shm (elwl-registry-bind registry 'wl-shm 1))
+                         (shell (elwl-layer-shell-bind registry 5))
+                         (surface (elwl-compositor-create-surface compositor))
+                         (layer (elwl-layer-shell-create
+                                 shell surface :layer 'overlay
+                                 :namespace "elwl-test"))
+                         (configure nil)
+                         (serial nil))
+                    (should (= (elwl-object-version shell) 5))
+                    (elwl-object-add-listener
+                     layer 'configure
+                     (lambda (_object arguments)
+                       (setq configure arguments
+                             serial (alist-get 'serial arguments))))
+                    (elwl-layer-surface-set-size layer 200 50)
+                    (elwl-layer-surface-set-anchor layer '(bottom left))
+                    (elwl-layer-surface-set-exclusive-zone layer 0)
+                    (elwl-layer-surface-set-margin layer 0 0 0 0)
+                    (elwl-layer-surface-set-keyboard-interactivity
+                     layer 'none)
+                    (elwl-layer-surface-set-layer layer 'top)
+                    (elwl-layer-surface-set-exclusive-edge layer 'bottom)
+                    (elwl-surface-commit surface)
+                    (should (elwl-w3-test--dispatch-until
+                             connection (lambda () configure) 2))
+                    (should (= serial 42))
+                    (should (= (alist-get 'width configure) 200))
+                    (should (= (alist-get 'height configure) 50))
+                    (elwl-layer-surface-ack-configure layer serial)
+                    (let* ((pool (elwl-shm-create-pool shm (* 200 50 4)))
+                           (buffer (elwl-shm-pool-create-buffer pool 200 50)))
+                      (elwl-shm-buffer-fill buffer #x8000ff00)
+                      (elwl-surface-attach surface
+                                           (elwl-shm-buffer-object buffer))
+                      (elwl-surface-damage surface 0 0 200 50)
+                      (elwl-surface-commit surface)
+                      (should (elwl-w3-test--dispatch-until
+                               connection
+                               (lambda ()
+                                 (not (elwl-shm-buffer-busy-p buffer)))
+                               2))
+                      (elwl-shm-buffer-destroy buffer)
+                      (elwl-shm-pool-destroy pool))
+                    (let ((layer-records (elwl-w3-test--records-of-kind
+                                          result-path "layer_surface"))
+                          (anchor-records (elwl-w3-test--records-of-kind
+                                           result-path "layer_anchor"))
+                          (ack-records (elwl-w3-test--records-of-kind
+                                        result-path "layer_ack"))
+                          (set-records (elwl-w3-test--records-of-kind
+                                        result-path "layer_set")))
+                      (should (= (length layer-records) 1))
+                      (should (equal (alist-get 'namespace
+                                                (car layer-records))
+                                     "elwl-test"))
+                      (should (= (alist-get 'layer (car layer-records)) 3))
+                      (should (= (alist-get 'anchor (car anchor-records)) 6))
+                      (should (= (alist-get 'serial (car ack-records)) 42))
+                      (should (= (alist-get 'layer (car set-records)) 2)))))
+              (elwl-disconnect connection))))
+      (delete-directory directory t))))
+
+(ert-deftest elwl-global-remove-invalidates-bound-object ()
+  "global_remove marks a bound proxy destroyed and stops dispatch."
+  (let* ((directory (make-temp-file "elwl-w3-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "records.jsonl" directory)))
+    (unwind-protect
+        (elwl-w3-test--with-server socket-path result-path
+          (let ((connection (elwl-w3-test--connect socket-path)))
+            (unwind-protect
+                (let* ((registry (elwl-get-registry connection)))
+                  (elwl-roundtrip connection)
+                  (let ((shm (elwl-registry-bind registry 'wl-shm 1))
+                        (test-object (elwl-registry-bind
+                                      registry 'wl-test 1)))
+                    (should (elwl-registry-find registry 'wl-shm))
+                    (elwl-request test-object 'remove-global '((name . 2)))
+                    (should (elwl-w3-test--dispatch-until
+                             connection
+                             (lambda ()
+                               (not (elwl-registry-find registry 'wl-shm)))
+                             2))
+                    (should (elwl-object-destroyed shm))
+                    (should-not (elwl-registry-find registry 'wl-shm))))
+              (elwl-disconnect connection))))
+      (delete-directory directory t))))
+
+(ert-deftest elwl-disconnect-cleanup ()
+  "Disconnect releases the object table, globals, fds, and receive buffer."
+  (let* ((directory (make-temp-file "elwl-w3-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "records.jsonl" directory)))
+    (unwind-protect
+        (elwl-w3-test--with-server socket-path result-path
+          (let ((connection (elwl-w3-test--connect socket-path)))
+            (let* ((registry (elwl-get-registry connection)))
+              (elwl-roundtrip connection)
+              (elwl-registry-bind registry 'wl-compositor 4)
+              (elwl-disconnect connection)
+              (should-not (elwl-connection-live-p connection))
+              (should (= (hash-table-count
+                          (elwl-connection-objects connection)) 0))
+              (should (= (hash-table-count
+                          (elwl-connection-globals connection)) 0))
+              (should (null (elwl-connection-fds connection)))
+              (should (equal (elwl-connection-buffer connection) "")))))
+      (delete-directory directory t))))
+
+(ert-deftest elwl-layer-shell-vendored-protocol ()
+  "The shipped layer-shell XML parses and its bitfield packs."
+  (let* ((protocol (elwl-protocol-load-layer-shell))
+         (shell (elwl-protocol-interface protocol 'zwlr-layer-shell-v1))
+         (surface (elwl-protocol-interface protocol 'zwlr-layer-surface-v1))
+         (anchor (elwl-interface-enum surface 'anchor))
+         (set-anchor (elwl-interface-request surface 'set-anchor)))
+    (should (= (elwl-interface-version shell) 5))
+    (should (= (elwl-interface-version surface) 5))
+    (should (elwl-enum-bitfield anchor))
+    (elwl-wire-prepare-codecs (list protocol))
+    (let* ((packed (elwl-wire-pack surface set-anchor
+                                   '((anchor . (bottom left)))))
+           (body (car packed))
+           (fields (bindat-unpack (bindat-type (anchor uint 32 t)) body)))
+      (should (= (length body) 4))
+      (should (= (bindat-get-field fields 'anchor) 6)))))
+(provide 'elwl-w3-test)
+;;; elwl-w3-test.el ends here

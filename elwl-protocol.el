@@ -198,6 +198,37 @@ INTERFACES, if non-nil, is a list of interface name symbols to keep."
     (insert-file-contents path)
     (elwl-protocol-load-string (buffer-string) interfaces path)))
 
+(defcustom elwl-protocol-directory nil
+  "Directory containing the protocol XML shipped with elwl.
+When nil, use the protocols/ directory next to elwl-protocol.el."
+  :type '(choice (const nil) directory)
+  :group 'elwl)
+
+(defun elwl-protocol--directory ()
+  "Return the directory containing the shipped protocol XML."
+  (or elwl-protocol-directory
+      (expand-file-name
+       "protocols"
+       (file-name-directory
+        (or load-file-name buffer-file-name
+            (locate-library "elwl-protocol"))))))
+
+(defun elwl--protocol-path (filename environment)
+  "Return the path of FILENAME, or the value of ENVIRONMENT."
+  (or (and environment (getenv environment))
+      (expand-file-name filename (elwl-protocol--directory))))
+
+(defun elwl-protocol-load-wayland ()
+  "Load the Wayland core protocol from the shipped XML."
+  (elwl-protocol-load-file
+   (elwl--protocol-path "wayland.xml" "ELWL_WAYLAND_XML")))
+
+(defun elwl-protocol-load-layer-shell ()
+  "Load the wlr-layer-shell protocol from the shipped XML."
+  (elwl-protocol-load-file
+   (elwl--protocol-path "wlr-layer-shell-unstable-v1.xml"
+                        "ELWL_LAYER_SHELL_XML")))
+
 (defun elwl-protocol-interface (protocol name)
   "Return the interface NAME from PROTOCOL, or nil."
   (cl-find name (elwl-protocol-interfaces protocol)

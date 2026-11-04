@@ -5,12 +5,14 @@ elwl is a clean-room Wayland client library for Emacs Lisp.  It is a separate
 project from the `unix-domain-process` dynamic module and depends on it only
 through the public Lisp API.
 
-** Status: W1 (connection/object core)**
+** Status: W3 (lifecycle, shm, and layer shell)**
 
 W0 parses Wayland protocol XML into plain data and provides a tested wire
 codec.  W1 adds connections, objects, dispatch, `wl_display.sync` roundtrips,
 the registry, binding globals, `delete_id`, and protocol/transport errors.
-There is no shm/xdg surface layer yet; that is W2.
+W3 adds object invalidation/cleanup, buffer release and frame callbacks,
+shm pools/buffers, surface helpers, and the wlr-layer-shell protocol.
+xdg-shell/toplevel support is still pending.
 
 * Layout
 
@@ -22,11 +24,17 @@ There is no shm/xdg surface layer yet; that is W2.
 | =elwl-connection.el= | Transport, object table, id allocation, dispatch, roundtrip, errors |
 | =elwl-object.el= | Object identity, listeners, user data |
 | =elwl-registry.el= | wl_registry globals, global_remove, bind |
+| =elwl-surface.el= | wl_compositor/wl_surface helpers and frame callbacks |
+| =elwl-shm.el= | wl_shm pools, buffers, release tracking, temp-file backing |
+| =elwl-layer-shell.el= | wlr-layer-shell bind/create/configure helpers |
+| =protocols/wayland.xml= | Vendored core Wayland protocol |
+| =protocols/wlr-layer-shell-unstable-v1.xml= | Vendored layer-shell protocol |
 | =test/fixtures/test-protocol.xml= | Hermetic protocol fixture |
 | =test/fixtures/wayland-core.xml= | Core subset used by the W1 fixture |
 | =test/fixtures/fixture_wayland_server.py= | Python Wayland fixture server |
 | =test/elwl-protocol-test.el= | ERT tests for parsing and wire bytes |
 | =test/elwl-connection-test.el= | ERT tests for connection/registry/roundtrip |
+| =test/elwl-w3-test.el= | ERT tests for lifecycle, shm, frame callbacks, layer shell |
 | =scripts/checkdoc.el= | Batch checkdoc runner |
 | =scripts/package-lint.el= | Batch package-lint runner |
 | =maak.scm= | =maak compile= / =maak test= / =maak checkdoc= / =maak package-lint= |
@@ -89,9 +97,9 @@ There is no shm/xdg surface layer yet; that is W2.
 maak test
 #+end_src
 
-There are 18 ERT tests: 12 protocol/wire tests and 6 connection/registry
-tests.  The connection tests use the Python fixture server and therefore need
-the `unix-domain-process` module.  By default `maak` looks for it in
+There are 25 ERT tests: 12 protocol/wire tests, 6 connection/registry tests,
+and 7 W3 lifecycle/shm/layer-shell tests.  The connection and W3 tests use the
+Python fixture server and therefore need the `unix-domain-process` module.  By default `maak` looks for it in
 `../process-send-message`; override with `ELWL_UDP_DIR` or `UDP_MODULE`:
 
 #+begin_src shell
@@ -115,6 +123,8 @@ maak check          # both
 W1 was also checked against the running compositor: 42 globals, and binding
 `wl_compositor` v4 and `wl_shm` v1 succeeded.  The optional real-XML test also
 packs `wl_shm_pool.create_buffer` with the qualified `wl_shm.format` enum.
+W3 covers the layer-shell configure/ack/commit sequence with a buffer, plus
+buffer release and frame callbacks, against the fixture server.
 
 * Dependency on unix-domain-process
 
@@ -133,4 +143,8 @@ During development, point `load-path` at the module repository and set
 - Enums are returned as symbols when known, otherwise as integers.
 - `new_id` without an interface leaves its interface/version fields in the
   unpacked alist; the connection layer will resolve them in W1.
+- The layer-shell module supports the wlr-layer-shell-unstable-v1 protocol
+  (bind, get-layer-surface, size/anchor/margin/exclusive-zone/keyboard
+  interactivity/set-layer/ack-configure/destroy).  It is not part of core
+  Wayland; the XML is vendored under =protocols/=.
 - The license is GPLv3; see =COPYING=.

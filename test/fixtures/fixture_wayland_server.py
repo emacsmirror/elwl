@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""Fixture Wayland server for elwl W1 tests.
+"""Fixture Wayland server for elwl W1/W3 tests.
 
 Usage: fixture_wayland_server.py SOCKET_PATH RESULT_PATH [normal|close]
 
 Normal mode:
-  - wl_display.get_registry -> announces wl_compositor, wl_shm, wl_test
+  - wl_display.get_registry -> announces wl_compositor, wl_shm, wl_test,
+    and zwlr_layer_shell_v1
   - wl_display.sync         -> wl_callback.done + wl_display.delete_id
   - wl_registry.bind        -> appended to RESULT_PATH as JSON
   - wl_test.explode         -> wl_display.error
   - wl_test.remove_global   -> wl_registry.global_remove
+  - wl_compositor.create_surface / wl_surface.attach/commit/frame
+  - wl_shm.create_pool / wl_shm_pool.create_buffer / wl_buffer.release
+  - zwlr_layer_shell_v1.get_layer_surface / layer-surface configure/ack
 
 Close mode closes immediately after accepting.
 """
 
+import array
 import json
 import os
 import socket
@@ -23,6 +28,7 @@ GLOBALS = [
     (1, "wl_compositor", 4),
     (2, "wl_shm", 1),
     (3, "wl_test", 1),
+    (4, "zwlr_layer_shell_v1", 5),
 ]
 
 
@@ -32,11 +38,22 @@ def align4(value: int) -> int:
 
 def pack_string(value: str) -> bytes:
     raw = value.encode("utf-8")
-    return struct.pack("<I", len(raw) + 1) + raw + b"\0" + b"\0" * (align4(len(raw) + 1) - (len(raw) + 1))
+    return struct.pack("<I", len(raw) + 1) + raw + b"\0" + b"\0" * (
+        align4(len(raw) + 1) - (len(raw) + 1))
 
 
 def u32(data: bytes, offset: int) -> int:
     return struct.unpack_from("<I", data, offset)[0]
+
+
+def s32(data: bytes, offset: int) -> int:
+    return struct.unpack_from("<i", data, offset)[0]
+
+
+def read_string(data: bytes, offset: int):
+    length = u32(data, offset)
+    raw = data[offset + 4:offset + 4 + length - 1]
+    return raw.decode("utf-8"), offset + 4 + align4(length)
 
 
 def main() -> int:
@@ -66,27 +83,250 @@ def main() -> int:
             stream.write("")
         return 0
 
+    result = open(result_path, "a", encoding="utf-8")
     registry_id = None
     test_id = None
+    bound_ids = {}
+    surfaces = {}
+    pools = {}
+    buffers = {}
+    layer_surfaces = {}
+    layer_shell_id = None
+    pending_fds = []
+
+    def record(kind: str, **fields) -> None:
+        result.write(json.dumps({"kind": kind, **fields}) + "\n")
+        result.flush()
 
     def event(object_id: int, opcode: int, body: bytes = b"") -> None:
-        conn.sendall(struct.pack("<IHH", object_id, opcode, 8 + len(body)) + body)
+        conn.sendall(struct.pack("<IHH", object_id, opcode, 8 + len(body))
+                     + body)
+
+    def delete_id(object_id: int) -> None:
+        event(1, 1, struct.pack("<I", object_id))
 
     def announce_globals(registry: int) -> None:
         for name, interface, version in GLOBALS:
-            body = struct.pack("<I", name) + pack_string(interface) + struct.pack("<I", version)
+            body = (struct.pack("<I", name) + pack_string(interface)
+                    + struct.pack("<I", version))
             event(registry, 0, body)
 
-    result = open(result_path, "a", encoding="utf-8")
+    def configure_layer_surface(layer_id: int) -> None:
+        state = layer_surfaces[layer_id]
+        width = state.get("width") or 100
+        height = state.get("height") or 50
+        event(layer_id, 0,
+              struct.pack("<III", 42, width, height))
+        state["configured"] = True
+        record("layer_configure", id=layer_id, serial=42,
+               width=width, height=height)
+
+    def handle(object_id: int, opcode: int, body: bytes) -> None:
+        nonlocal registry_id, test_id, layer_shell_id
+
+        if object_id == 1 and opcode == 0:  # wl_display.sync
+            callback = u32(body, 0)
+            event(callback, 0, struct.pack("<I", 0))
+            delete_id(callback)
+            return
+
+        if object_id == 1 and opcode == 1:  # wl_display.get_registry
+            registry_id = u32(body, 0)
+            announce_globals(registry_id)
+            return
+
+        if registry_id is not None and object_id == registry_id and opcode == 0:
+            name = u32(body, 0)
+            interface_len = u32(body, 4)
+            interface = body[8:8 + interface_len - 1].decode("utf-8")
+            offset = 8 + align4(interface_len)
+            version = u32(body, offset)
+            new_id = u32(body, offset + 4)
+            bound_ids[interface] = new_id
+            if interface == "wl_test":
+                test_id = new_id
+            elif interface == "zwlr_layer_shell_v1":
+                layer_shell_id = new_id
+            result.write(json.dumps({
+                "name": name,
+                "interface": interface,
+                "version": version,
+                "id": new_id,
+            }) + "\n")
+            result.flush()
+            return
+
+        if test_id is not None and object_id == test_id and opcode == 0:
+            # wl_test.explode
+            event(1, 0,
+                  struct.pack("<I", test_id)
+                  + struct.pack("<I", 0)
+                  + pack_string("boom"))
+            return
+
+        if test_id is not None and object_id == test_id and opcode == 1:
+            # wl_test.remove_global
+            name = u32(body, 0)
+            if registry_id is not None:
+                event(registry_id, 1, struct.pack("<I", name))
+            return
+
+        if object_id == bound_ids.get("wl_compositor") and opcode == 0:
+            new_id = u32(body, 0)
+            surfaces[new_id] = {"buffer": None, "layer_surface": None}
+            record("surface", id=new_id)
+            return
+
+        if object_id in surfaces:
+            state = surfaces[object_id]
+            if opcode == 0:  # attach
+                buffer_id = u32(body, 0)
+                state["buffer"] = buffer_id or None
+                record("surface_attach", surface=object_id,
+                       buffer=buffer_id, x=s32(body, 4), y=s32(body, 8))
+            elif opcode == 1:  # damage
+                record("surface_damage", surface=object_id,
+                       x=s32(body, 0), y=s32(body, 4),
+                       width=s32(body, 8), height=s32(body, 12))
+            elif opcode == 2:  # frame
+                callback = u32(body, 0)
+                event(callback, 0, struct.pack("<I", 0))
+                delete_id(callback)
+                record("frame", surface=object_id, callback=callback)
+            elif opcode == 3:  # commit
+                layer_id = state.get("layer_surface")
+                if layer_id is not None and not layer_surfaces[layer_id].get(
+                        "configured"):
+                    configure_layer_surface(layer_id)
+                elif state.get("buffer"):
+                    buffer_id = state["buffer"]
+                    state["buffer"] = None
+                    event(buffer_id, 0)
+                    record("buffer_release", buffer=buffer_id)
+                record("surface_commit", surface=object_id,
+                       layer_surface=layer_id)
+            elif opcode == 4:  # destroy
+                record("surface_destroy", surface=object_id)
+            return
+
+        if object_id == bound_ids.get("wl_shm") and opcode == 0:
+            new_id = u32(body, 0)
+            size = u32(body, 4)
+            fd = pending_fds.pop(0) if pending_fds else None
+            fd_size = os.fstat(fd).st_size if fd is not None else None
+            if fd is not None:
+                os.close(fd)
+            pools[new_id] = {"size": size, "fd_size": fd_size}
+            record("pool", id=new_id, size=size, fd_size=fd_size)
+            return
+
+        if object_id in pools and opcode == 0:
+            new_id = u32(body, 0)
+            buffers[new_id] = {
+                "pool": object_id,
+                "offset": s32(body, 4),
+                "width": s32(body, 8),
+                "height": s32(body, 12),
+                "stride": s32(body, 16),
+                "format": u32(body, 20),
+            }
+            record("buffer", id=new_id, pool=object_id,
+                   width=s32(body, 8), height=s32(body, 12),
+                   stride=s32(body, 16), format=u32(body, 20))
+            return
+
+        if object_id in pools and opcode == 1:  # wl_shm_pool.destroy
+            record("pool_destroy", id=object_id)
+            return
+
+        if object_id in buffers:
+            if opcode == 0:  # wl_buffer.destroy
+                record("buffer_destroy", id=object_id)
+            return
+
+        if layer_shell_id is not None and object_id == layer_shell_id:
+            if opcode == 0:  # get_layer_surface
+                new_id = u32(body, 0)
+                surface_id = u32(body, 4)
+                output_id = u32(body, 8)
+                layer = u32(body, 12)
+                namespace, _ = read_string(body, 16)
+                layer_surfaces[new_id] = {
+                    "surface": surface_id,
+                    "output": output_id,
+                    "layer": layer,
+                    "namespace": namespace,
+                    "configured": False,
+                }
+                if surface_id in surfaces:
+                    surfaces[surface_id]["layer_surface"] = new_id
+                record("layer_surface", id=new_id, surface=surface_id,
+                       output=output_id, layer=layer, namespace=namespace)
+            elif opcode == 3:  # destroy
+                record("layer_shell_destroy", id=object_id)
+            return
+
+        if object_id in layer_surfaces:
+            state = layer_surfaces[object_id]
+            if opcode == 0:  # set_size
+                state["width"] = u32(body, 0)
+                state["height"] = u32(body, 4)
+                record("layer_size", id=object_id,
+                       width=state["width"], height=state["height"])
+            elif opcode == 1:  # set_anchor
+                state["anchor"] = u32(body, 0)
+                record("layer_anchor", id=object_id, anchor=state["anchor"])
+            elif opcode == 2:  # set_exclusive_zone
+                state["exclusive_zone"] = s32(body, 0)
+                record("layer_exclusive_zone", id=object_id,
+                       zone=state["exclusive_zone"])
+            elif opcode == 3:  # set_margin
+                state["margin"] = [s32(body, 0), s32(body, 4),
+                                   s32(body, 8), s32(body, 12)]
+                record("layer_margin", id=object_id, margin=state["margin"])
+            elif opcode == 4:  # set_keyboard_interactivity
+                state["keyboard"] = u32(body, 0)
+                record("layer_keyboard", id=object_id,
+                       mode=state["keyboard"])
+            elif opcode == 5:  # get_popup
+                record("layer_popup", id=object_id, popup=u32(body, 0))
+            elif opcode == 6:  # ack_configure
+                state["acked"] = u32(body, 0)
+                record("layer_ack", id=object_id, serial=state["acked"])
+            elif opcode == 7:  # destroy
+                record("layer_destroy", id=object_id)
+            elif opcode == 8:  # set_layer
+                state["layer"] = u32(body, 0)
+                record("layer_set", id=object_id, layer=state["layer"])
+            elif opcode == 9:  # set_exclusive_edge
+                state["exclusive_edge"] = u32(body, 0)
+                record("layer_exclusive_edge", id=object_id,
+                       edge=state["exclusive_edge"])
+            return
+
+        # Unknown request: report an error on the display.
+        event(1, 0,
+              struct.pack("<I", object_id)
+              + struct.pack("<I", 1)
+              + pack_string("unknown request"))
+
     data = bytearray()
     try:
         while True:
             try:
-                chunk = conn.recv(65536)
+                chunk, ancdata, _flags, _addr = conn.recvmsg(
+                    65536, socket.CMSG_SPACE(4 * 16))
             except (socket.timeout, ConnectionResetError):
                 break
             if not chunk:
                 break
+            for level, ctype, cdata in ancdata:
+                if (level == socket.SOL_SOCKET
+                        and ctype == socket.SCM_RIGHTS):
+                    received = array.array("i")
+                    usable = len(cdata) - (len(cdata) % received.itemsize)
+                    received.frombytes(cdata[:usable])
+                    pending_fds.extend(received.tolist())
             data.extend(chunk)
             while len(data) >= 8:
                 object_id, opcode, size = struct.unpack_from("<IHH", data, 0)
@@ -94,52 +334,21 @@ def main() -> int:
                     break
                 body = bytes(data[8:size])
                 del data[:size]
-
-                if object_id == 1 and opcode == 0:  # wl_display.sync
-                    callback = u32(body, 0)
-                    event(callback, 0, struct.pack("<I", 0))       # wl_callback.done
-                    event(1, 1, struct.pack("<I", callback))      # wl_display.delete_id
-                elif object_id == 1 and opcode == 1:  # wl_display.get_registry
-                    registry_id = u32(body, 0)
-                    announce_globals(registry_id)
-                elif registry_id is not None and object_id == registry_id and opcode == 0:
-                    # wl_registry.bind: name, interface string, version, id
-                    name = u32(body, 0)
-                    interface_len = u32(body, 4)
-                    interface = body[8:8 + interface_len - 1].decode("utf-8")
-                    offset = 8 + align4(interface_len)
-                    version = u32(body, offset)
-                    new_id = u32(body, offset + 4)
-                    if interface == "wl_test":
-                        test_id = new_id
-                    result.write(json.dumps({
-                        "name": name,
-                        "interface": interface,
-                        "version": version,
-                        "id": new_id,
-                    }) + "\n")
-                    result.flush()
-                elif test_id is not None and object_id == test_id and opcode == 0:
-                    # wl_test.explode
-                    event(1, 0,
-                          struct.pack("<I", test_id)
-                          + struct.pack("<I", 0)
-                          + pack_string("boom"))
-                elif test_id is not None and object_id == test_id and opcode == 1:
-                    # wl_test.remove_global
-                    name = u32(body, 0)
-                    if registry_id is not None:
-                        event(registry_id, 1, struct.pack("<I", name))
-                else:
-                    # Unknown request: report an error on the display.
-                    event(1, 0,
-                          struct.pack("<I", object_id)
-                          + struct.pack("<I", 1)
-                          + pack_string("unknown request"))
+                try:
+                    handle(object_id, opcode, body)
+                except Exception as error:  # noqa: BLE001 - fixture diagnostics
+                    record("fixture_error", object=object_id, opcode=opcode,
+                           error=repr(error))
+                    raise
     finally:
         result.close()
         conn.close()
         server.close()
+        for fd in pending_fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
     return 0
 
 

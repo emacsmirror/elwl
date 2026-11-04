@@ -311,11 +311,25 @@ focus, grabs, and text input are not just another protocol module.
 - Temp-file shm pool; xdg toplevel; configure/ack/commit.
 - Reimplement the M3 demo and compare behavior with =examples/ewx=.
 
-** W3 — Lifecycle and events
+** W3 — Lifecycle and events (implemented)
 
-- Multiple listeners, removal, buffer release, frame callbacks.
-- Registry global_remove, destructors, connection cleanup.
-- Headless sway tests.
+- Multiple listeners with removal; destroyed objects receive no events.
+- Registry =global_remove= invalidates bound proxies; destructors and
+  =delete_id= remove objects and make ids reusable.
+- =elwl-disconnect= releases objects, listeners, globals, receive state, and
+  queued fd handles.
+- Buffer release and =wl_surface.frame= callbacks.
+- =elwl-shm.el=: temp-file-backed pools and buffers, release tracking, pixel
+  fill, cleanup.
+- =elwl-surface.el=: compositor/surface helpers and frame callbacks.
+- =elwl-layer-shell.el=: wlr-layer-shell-unstable-v1 bind, get-layer-surface,
+  size/anchor/margin/exclusive-zone/keyboard-interactivity/set-layer/
+  ack-configure/destroy.  The protocol XML is vendored under =protocols/=.
+- Fixture-server coverage for the layer-shell configure/ack/commit sequence,
+  buffer release, frame callbacks, global_remove, and disconnect cleanup.
+  Seven ERT tests in =test/elwl-w3-test.el=.
+- Headless-sway acceptance remains a manual/live check; the fixture covers the
+  deterministic request/event sequence.
 
 ** W4 — Input and output
 

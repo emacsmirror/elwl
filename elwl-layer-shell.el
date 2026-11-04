@@ -1,0 +1,106 @@
+;;; elwl-layer-shell.el --- wlr-layer-shell protocol helpers -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026  elwl contributors
+
+;; This file is part of elwl.
+
+;;; Commentary:
+
+;; Helpers for the wlr-layer-shell-unstable-v1 protocol.  Layer surfaces are
+;; ordinary Wayland objects; these wrappers cover the common request sequence:
+;;
+;;   bind -> get_layer_surface -> set_* -> wl_surface.commit
+;;        -> configure -> ack_configure -> attach a buffer -> commit
+;;
+;; The protocol XML is loaded with `elwl-protocol-load-layer-shell'.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'elwl-connection)
+(require 'elwl-object)
+(require 'elwl-registry)
+
+(defun elwl-layer-shell-bind (registry &optional version)
+  "Bind zwlr_layer_shell_v1 from REGISTRY.
+VERSION defaults to the advertised version.  Return the layer-shell object."
+  (elwl-registry-bind registry 'zwlr-layer-shell-v1 version))
+
+(cl-defun elwl-layer-shell-create (layer-shell surface &key output
+                                               (layer 'top)
+                                               (namespace "elwl"))
+  "Create a layer surface for SURFACE on LAYER-SHELL.
+OUTPUT may be nil.  LAYER is one of `background', `bottom', `top', or
+`overlay'.  NAMESPACE is the layer namespace string.  Return the new
+zwlr_layer_surface_v1 object."
+  (unless (and (elwl-object-p surface)
+               (eq (elwl-object-interface surface) 'wl-surface))
+    (error "Expected a wl_surface object, got %S" surface))
+  (let* ((connection (elwl-object-connection layer-shell))
+         (layer-surface (elwl-object-create
+                         connection 'zwlr-layer-surface-v1)))
+    (elwl-request layer-shell 'get-layer-surface
+                  (list (cons 'id layer-surface)
+                        (cons 'surface surface)
+                        (cons 'output output)
+                        (cons 'layer layer)
+                        (cons 'namespace namespace)))
+    layer-surface))
+
+(defun elwl-layer-surface-set-size (layer-surface width height)
+  "Set LAYER-SURFACE size to WIDTH by HEIGHT pixels."
+  (elwl-request layer-surface 'set-size
+                (list (cons 'width width) (cons 'height height)))
+  layer-surface)
+
+(defun elwl-layer-surface-set-anchor (layer-surface anchor)
+  "Set LAYER-SURFACE ANCHOR.
+ANCHOR may be an integer bitmask or a list of symbols such as
+`(bottom left)'."
+  (elwl-request layer-surface 'set-anchor (list (cons 'anchor anchor)))
+  layer-surface)
+
+(defun elwl-layer-surface-set-exclusive-zone (layer-surface zone)
+  "Set LAYER-SURFACE exclusive ZONE in pixels."
+  (elwl-request layer-surface 'set-exclusive-zone (list (cons 'zone zone)))
+  layer-surface)
+
+(defun elwl-layer-surface-set-margin (layer-surface top right bottom left)
+  "Set LAYER-SURFACE margins TOP, RIGHT, BOTTOM, and LEFT."
+  (elwl-request layer-surface 'set-margin
+                (list (cons 'top top) (cons 'right right)
+                      (cons 'bottom bottom) (cons 'left left)))
+  layer-surface)
+
+(defun elwl-layer-surface-set-keyboard-interactivity (layer-surface mode)
+  "Set keyboard interactivity MODE on LAYER-SURFACE.
+MODE is `none', `exclusive', or `on-demand'."
+  (elwl-request layer-surface 'set-keyboard-interactivity
+                (list (cons 'keyboard-interactivity mode)))
+  layer-surface)
+
+(defun elwl-layer-surface-set-layer (layer-surface layer)
+  "Move LAYER-SURFACE to LAYER.
+LAYER is `background', `bottom', `top', or `overlay'.  Requires protocol
+version 2."
+  (elwl-request layer-surface 'set-layer (list (cons 'layer layer)))
+  layer-surface)
+
+(defun elwl-layer-surface-set-exclusive-edge (layer-surface edge)
+  "Set the exclusive EDGE of LAYER-SURFACE.
+EDGE is one of `top', `bottom', `left', or `right'.  Requires protocol
+version 5."
+  (elwl-request layer-surface 'set-exclusive-edge (list (cons 'edge edge)))
+  layer-surface)
+
+(defun elwl-layer-surface-ack-configure (layer-surface serial)
+  "Acknowledge the configure event SERIAL on LAYER-SURFACE."
+  (elwl-request layer-surface 'ack-configure (list (cons 'serial serial)))
+  layer-surface)
+
+(defun elwl-layer-surface-destroy (layer-surface)
+  "Destroy LAYER-SURFACE."
+  (elwl-object-destroy layer-surface))
+
+(provide 'elwl-layer-shell)
+;;; elwl-layer-shell.el ends here
