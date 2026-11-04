@@ -67,6 +67,9 @@
     </request>
     <request name="commit"/>
     <request name="destroy" type="destructor"/>
+    <request name="set_buffer_scale" since="3">
+      <arg name="scale" type="int"/>
+    </request>
   </interface>
 
   <interface name="wl_shm" version="1">

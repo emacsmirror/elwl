@@ -18,7 +18,8 @@
 (defun elwl-compositor-create-surface (compositor)
   "Create a wl_surface from COMPOSITOR and return it."
   (let* ((connection (elwl-object-connection compositor))
-         (surface (elwl-object-create connection 'wl-surface)))
+         (surface (elwl-object-create connection 'wl-surface
+                                         (elwl-object-version compositor))))
     (elwl-request compositor 'create-surface (list (cons 'id surface)))
     surface))
 
@@ -41,6 +42,15 @@ BUFFER may be nil to detach the current buffer."
 (defun elwl-surface-commit (surface)
   "Commit pending state on SURFACE."
   (elwl-request surface 'commit)
+  surface)
+
+(defun elwl-surface-set-buffer-scale (surface scale)
+  "Set SURFACE's buffer scale to SCALE.
+Requires wl_surface version 3 or newer.  Buffer dimensions are logical
+dimensions times SCALE; damage remains in surface coordinates."
+  (when (< (elwl-object-version surface) 3)
+    (error "Buffer scale requires wl_surface version 3"))
+  (elwl-request surface 'set-buffer-scale (list (cons 'scale scale)))
   surface)
 
 (defun elwl-surface-destroy (surface)

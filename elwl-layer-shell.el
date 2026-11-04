@@ -38,7 +38,8 @@ zwlr_layer_surface_v1 object."
     (error "Expected a wl_surface object, got %S" surface))
   (let* ((connection (elwl-object-connection layer-shell))
          (layer-surface (elwl-object-create
-                         connection 'zwlr-layer-surface-v1)))
+                         connection 'zwlr-layer-surface-v1
+                         (elwl-object-version layer-shell))))
     (elwl-request layer-shell 'get-layer-surface
                   (list (cons 'id layer-surface)
                         (cons 'surface surface)

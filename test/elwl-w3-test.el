@@ -421,5 +421,34 @@
                            (unibyte-string 1 2 3 4 5 6 7 8)))))
       (delete-file file))))
 
+(ert-deftest elwl-surface-version-and-scale ()
+  "Child surfaces inherit the compositor version and support buffer scale."
+  (let* ((directory (make-temp-file "elwl-scale-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "records.jsonl" directory)))
+    (unwind-protect
+        (elwl-w3-test--with-server socket-path result-path
+          (let ((connection (elwl-w3-test--connect socket-path)))
+            (unwind-protect
+                (let* ((registry (elwl-get-registry connection)))
+                  (elwl-roundtrip connection)
+                  (let* ((compositor (elwl-registry-bind
+                                      registry 'wl-compositor 4))
+                         (surface (elwl-compositor-create-surface compositor)))
+                    (should (= (elwl-object-version surface) 4))
+                    (elwl-surface-set-buffer-scale surface 2)
+                    (should (elwl-w3-test--wait-for
+                             (lambda ()
+                               (elwl-w3-test--records-of-kind
+                                result-path "surface_scale"))
+                             2))
+                    (should (= (alist-get
+                                'scale
+                                (car (elwl-w3-test--records-of-kind
+                                      result-path "surface_scale")))
+                               2))))
+              (elwl-disconnect connection))))
+      (delete-directory directory t))))
+
 (provide 'elwl-w3-test)
 ;;; elwl-w3-test.el ends here

@@ -568,6 +568,9 @@ def main() -> int:
                        layer_surface=layer_id)
             elif opcode == 4:  # destroy
                 record("surface_destroy", surface=object_id)
+            elif opcode == 5:  # set_buffer_scale
+                record("surface_scale", surface=object_id,
+                       scale=s32(body, 0))
             return
 
         if object_id == bound_ids.get("wl_shm") and opcode == 0:
