@@ -26,8 +26,8 @@
 ;; Current status: W3.  Protocol XML parsing, wire encoding, connections,
 ;; objects, dispatch, roundtrips, the registry, shm buffers, surface/frame
 ;; callbacks, lifecycle cleanup, wlr-layer-shell, xdg-shell/toplevel,
-;; xdg positioners/popups, wl_seat/keyboard/pointer/output, and the input
-;; translation/focus/grab policy are implemented.
+;; xdg positioners/popups, wl_seat/keyboard/pointer/output, the input
+;; translation/focus/grab policy, and a frame scheduler are implemented.
 
 ;;; Code:
 
@@ -37,6 +37,7 @@
 (require 'elwl-connection)
 (require 'elwl-registry)
 (require 'elwl-surface)
+(require 'elwl-frame)
 (require 'elwl-shm)
 (require 'elwl-layer-shell)
 (require 'elwl-xdg)

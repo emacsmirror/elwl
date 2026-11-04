@@ -27,6 +27,7 @@ focus/grab policy layer.
 | =elwl-object.el= | Object identity, listeners, user data |
 | =elwl-registry.el= | wl_registry globals, global_remove, bind |
 | =elwl-surface.el= | wl_compositor/wl_surface helpers and frame callbacks |
+| =elwl-frame.el= | Per-surface frame scheduler and animation clock |
 | =elwl-shm.el= | wl_shm pools, buffers, release tracking, temp-file backing |
 | =elwl-layer-shell.el= | wlr-layer-shell bind/create/configure helpers |
 | =elwl-xdg.el= | xdg_wm_base, xdg_surface, xdg_toplevel, positioner, popup helpers |
@@ -45,13 +46,14 @@ focus/grab policy layer.
 | =test/fixtures/fixture_wayland_server.py= | Python Wayland fixture server |
 | =test/elwl-protocol-test.el= | ERT tests for parsing and wire bytes |
 | =test/elwl-connection-test.el= | ERT tests for connection/registry/roundtrip |
-| =test/elwl-w3-test.el= | ERT tests for lifecycle, shm, frame callbacks, layer shell |
+| =test/elwl-w3-test.el= | ERT tests for lifecycle, shm, frame scheduling, layer shell |
 | =test/elwl-xdg-test.el= | ERT tests for xdg toplevel, positioner, and popup |
 | =test/elwl-input-test.el= | ERT tests for output, seat, keyboard, pointer, focus, and grabs |
 | =test/elwl-input-policy-test.el= | XKB translation, focus/grab, and injection tests |
 | =demo/elwl-layer-shell-demo.el= | Live layer-shell configure/commit smoke test |
 | =demo/elwl-xdg-demo.el= | Live xdg toplevel + popup smoke test |
 | =demo/elwl-input-demo.el= | Live seat/keyboard/pointer smoke test |
+| =demo/elwl-frame-demo.el= | Live frame-scheduled animation demo |
 | =scripts/checkdoc.el= | Batch checkdoc runner |
 | =scripts/package-lint.el= | Batch package-lint runner |
 | =maak.scm= | =maak compile= / =maak test= / =maak checkdoc= / =maak package-lint= |
@@ -103,6 +105,30 @@ command loop:
 argument to `elwl-start`.  Transport/protocol errors stop the timer instead of
 signaling from a timer callback.
 
+* Frame scheduler
+
+`elwl-frame.el` schedules rendering on the compositor's frame clock:
+
+#+begin_src emacs-lisp
+(let ((scheduler nil))
+  (setq scheduler
+        (elwl-frame-start
+         surface
+         (lambda (surface elapsed)
+           ;; Request the next frame before committing the new buffer.
+           (elwl-frame-request scheduler)
+           (draw-and-commit surface elapsed))))
+  ;; ...
+  (elwl-frame-stop scheduler))
+#+end_src
+
+The scheduler keeps at most one outstanding `wl_surface.frame` callback per
+surface, coalesces redraw requests, and calls the render function once per
+compositor frame.  The render function must call `elwl-frame-request` before
+its `wl_surface.commit`; it is responsible for buffer selection and for
+respecting `elwl-shm-buffer-busy-p`.  This is compositor frame scheduling, not
+Emacs redisplay.
+
 * Connection example
 
 #+begin_src emacs-lisp
@@ -131,9 +157,9 @@ signaling from a timer callback.
 maak test
 #+end_src
 
-There are 37 ERT tests: 12 protocol/wire, 8 connection/registry, 7
-lifecycle/shm/layer-shell, 3 xdg toplevel/positioner/popup, 4 input/output,
-and 3 translation/focus/grab/injection tests.  The connection, W3, and
+There are 38 ERT tests: 12 protocol/wire, 8 connection/registry, 8
+lifecycle/shm/frame-scheduling/layer-shell, 3 xdg toplevel/positioner/popup,
+4 input/output, and 3 translation/focus/grab/injection tests.  The connection, W3, and
 xdg tests use the Python fixture server and therefore need the `fd-fairy`
 module.  By default `maak` looks for it in
 `../process-send-message`; override with `ELWL_FD_FAIRY_DIR` or `FD_FAIRY_MODULE`:
@@ -190,6 +216,16 @@ Verified against the running compositor:
 configure: serial=157334 width=320 height=200
 buffer release observed: no (normal while mapped)
 #+end_example
+
+* Live frame animation demo
+
+#+begin_src shell
+maak demo-frame
+#+end_src
+
+This creates an xdg toplevel and alternates two shm buffers on frame callbacks,
+changing the window color.  A recent live run rendered 104 frames in two
+seconds.
 
 * Live input smoke test
 

@@ -22,6 +22,7 @@
 (require 'elwl-connection)
 (require 'elwl-registry)
 (require 'elwl-surface)
+(require 'elwl-frame)
 (require 'elwl-shm)
 (require 'elwl-layer-shell)
 
@@ -338,5 +339,57 @@
            (fields (bindat-unpack (bindat-type (anchor uint 32 t)) body)))
       (should (= (length body) 4))
       (should (= (bindat-get-field fields 'anchor) 6)))))
+
+(ert-deftest elwl-frame-scheduler-coalesces-and-rearms ()
+  "Frame requests coalesce; render callbacks can re-arm the scheduler."
+  (let* ((directory (make-temp-file "elwl-frame-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "records.jsonl" directory)))
+    (unwind-protect
+        (elwl-w3-test--with-server socket-path result-path
+          (let ((connection (elwl-w3-test--connect socket-path)))
+            (unwind-protect
+                (let* ((registry (elwl-get-registry connection)))
+                  (elwl-roundtrip connection)
+                  (let* ((compositor (elwl-registry-bind
+                                      registry 'wl-compositor 4))
+                         (surface-a (elwl-compositor-create-surface compositor))
+                         (surface-b (elwl-compositor-create-surface compositor))
+                         (calls-a 0)
+                         (calls-b 0)
+                         (scheduler-a nil)
+                         (scheduler-b nil))
+                    ;; Coalesce multiple requests before the first frame.
+                    (setq scheduler-a
+                          (elwl-frame-start
+                           surface-a
+                           (lambda (_surface _elapsed)
+                             (cl-incf calls-a))))
+                    (elwl-frame-request scheduler-a)
+                    (elwl-frame-request scheduler-a)
+                    (should (elwl-w3-test--dispatch-until
+                             connection (lambda () (>= calls-a 1)) 2))
+                    (should (= calls-a 1))
+                    (elwl-frame-stop scheduler-a)
+
+                    ;; A render callback can request the next frame.
+                    (setq scheduler-b
+                          (elwl-frame-start
+                           surface-b
+                           (lambda (_surface _elapsed)
+                             (cl-incf calls-b)
+                             (when (< calls-b 2)
+                               (elwl-frame-request scheduler-b)))))
+                    (should (elwl-w3-test--dispatch-until
+                             connection (lambda () (>= calls-b 2)) 2))
+                    (should (= calls-b 2))
+                    (elwl-frame-stop scheduler-b)
+                    (elwl-frame-request scheduler-b)
+                    (elwl-w3-test--dispatch-until
+                     connection (lambda () nil) 0.1)
+                    (should (= calls-b 2))))
+              (elwl-disconnect connection))))
+      (delete-directory directory t))))
+
 (provide 'elwl-w3-test)
 ;;; elwl-w3-test.el ends here

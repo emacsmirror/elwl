@@ -333,12 +333,14 @@ focus, grabs, and text input are not just another protocol module.
 - =elwl-shm.el=: temp-file-backed pools and buffers, release tracking, pixel
   fill, cleanup.
 - =elwl-surface.el=: compositor/surface helpers and frame callbacks.
+- =elwl-frame.el=: per-surface frame scheduler; one outstanding callback,
+  coalesced redraw requests, compositor-clock animation, explicit stop.
 - =elwl-layer-shell.el=: wlr-layer-shell-unstable-v1 bind, get-layer-surface,
   size/anchor/margin/exclusive-zone/keyboard-interactivity/set-layer/
   ack-configure/destroy.  The protocol XML is vendored under =protocols/=.
 - Fixture-server coverage for the layer-shell configure/ack/commit sequence,
-  buffer release, frame callbacks, global_remove, and disconnect cleanup.
-  Seven ERT tests in =test/elwl-w3-test.el=.
+  buffer release, frame scheduling, global_remove, and disconnect cleanup.
+  Eight ERT tests in =test/elwl-w3-test.el=.
 - Live layer-shell smoke test in =demo/elwl-layer-shell-demo.el= (task
   =maak demo-layer-shell=) verified configure/ack/commit against the running
   sway compositor.  A mapped layer surface may keep its only buffer referenced,
@@ -371,6 +373,9 @@ focus, grabs, and text input are not just another protocol module.
   local grab stack; the local grab is released automatically on =popup_done=.
 - Live input smoke test in =demo/elwl-input-demo.el= (task =maak demo-input=)
   binds seat/output and prints keyboard/pointer events.
+- Live frame animation demo in =demo/elwl-frame-demo.el= (task
+  =maak demo-frame=) renders a color-changing toplevel on the compositor frame
+  clock.
 - =test/elwl-input-policy-test.el= covers keycode/level/modifier translation,
   focus/grab routing, and opt-in injection (including append ordering and
   release suppression).
