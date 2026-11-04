@@ -46,6 +46,7 @@
   (registry nil)
   (closed nil)
   (error nil)
+  (disconnect-notified nil)
   (dispatched 0 :type integer)
   (pump-timer nil)
   (pumping nil))
@@ -54,6 +55,22 @@
   "Interval in seconds between non-blocking pump timer runs."
   :type 'number
   :group 'elwl)
+
+(defcustom elwl-disconnect-hook nil
+  "Hook run when an elwl connection closes.
+Functions are called with CONNECTION and REASON, where REASON is `transport'
+or `user'."
+  :type 'hook
+  :group 'elwl)
+
+(defun elwl-connection--notify-disconnect (connection reason)
+  "Notify `elwl-disconnect-hook' for CONNECTION and REASON once."
+  (unless (elwl-connection-disconnect-notified connection)
+    (setf (elwl-connection-disconnect-notified connection) t)
+    (condition-case err
+        (run-hook-with-args 'elwl-disconnect-hook connection reason)
+      (error
+       (message "elwl disconnect hook error: %S" err)))))
 
 (defun elwl--default-socket ()
   "Return the socket path for WAYLAND_DISPLAY/XDG_RUNTIME_DIR."
@@ -225,9 +242,16 @@
      (elwl-connection--record-error connection (list 'internal err)))))
 
 (defun elwl-connection--sentinel (connection _process event)
-  "Mark CONNECTION closed on non-open transport EVENT."
+  "Mark CONNECTION closed and retain the transport error on EVENT."
   (unless (string-prefix-p "open" event)
-    (setf (elwl-connection-closed connection) t)))
+    (unless (elwl-connection-closed connection)
+      (setf (elwl-connection-closed connection) t)
+      (elwl-connection--record-error
+       connection
+       (list 'transport
+             (format "Wayland connection closed: %s" event)))
+      (elwl-stop connection)
+      (elwl-connection--notify-disconnect connection 'transport))))
 
 (defun elwl-connect (protocols &optional socket)
   "Connect to the Wayland compositor for PROTOCOLS.
@@ -332,12 +356,15 @@ INTERVAL defaults to `elwl-pump-interval'.  Return the timer.  Call
 (defun elwl-disconnect (connection)
   "Close CONNECTION, if open, and release its objects and descriptors."
   (when (elwl-connection-p connection)
-    (elwl-stop connection)
-    (setf (elwl-connection-closed connection) t)
-    (elwl-connection-cleanup connection)
-    (let ((process (elwl-connection-process connection)))
-      (when process
-        (ignore-errors (unix-domain-process-close process)))))
+    (let ((was-open (not (elwl-connection-closed connection))))
+      (elwl-stop connection)
+      (setf (elwl-connection-closed connection) t)
+      (elwl-connection-cleanup connection)
+      (let ((process (elwl-connection-process connection)))
+        (when process
+          (ignore-errors (unix-domain-process-close process))))
+      (when was-open
+        (elwl-connection--notify-disconnect connection 'user))))
   nil)
 
 (defun elwl-dispatch (connection &optional timeout)
@@ -356,9 +383,10 @@ least one message was dispatched.  Signal `elwl-protocol-error' or
     (let ((pending (elwl-connection-error connection)))
       (when pending
         (setf (elwl-connection-error connection) nil)
-        (if (eq (car pending) 'protocol)
-            (signal 'elwl-protocol-error (cdr pending))
-          (signal 'elwl-error (list pending)))))
+        (pcase (car pending)
+          ('protocol (signal 'elwl-protocol-error (cdr pending)))
+          ('transport (signal 'elwl-transport-error (cdr pending)))
+          (_ (signal 'elwl-error (list pending))))))
     (unless (elwl-connection-live-p connection)
       (signal 'elwl-transport-error
               (list "Wayland connection closed")))

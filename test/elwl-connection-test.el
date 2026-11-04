@@ -203,7 +203,7 @@
       (delete-directory directory t))))
 
 (ert-deftest elwl-transport-close ()
-  "A closed transport signals elwl-transport-error."
+  "A closed transport signals elwl-transport-error and runs the close hook."
   (let* ((directory (make-temp-file "elwl-w1-" t))
          (socket-path (expand-file-name "wayland" directory))
          (result-path (expand-file-name "binds.jsonl" directory)))
@@ -214,11 +214,19 @@
               (progn
                 (should (elwl-connection-test--wait-for
                          (lambda () (file-exists-p socket-path)) 5))
-                (let ((connection (elwl-connection-test--connect socket-path)))
-                  (unwind-protect
-                      (should-error (elwl-dispatch connection 0.5)
-                                    :type 'elwl-transport-error)
-                    (elwl-disconnect connection))))
+                (let ((connection (elwl-connection-test--connect socket-path))
+                      (closed nil))
+                  (let ((hook (lambda (conn reason)
+                                (setq closed (list conn reason)))))
+                    (add-hook 'elwl-disconnect-hook hook)
+                    (unwind-protect
+                        (progn
+                          (should-error (elwl-dispatch connection 0.5)
+                                        :type 'elwl-transport-error)
+                          (should (eq (car closed) connection))
+                          (should (eq (cadr closed) 'transport)))
+                      (remove-hook 'elwl-disconnect-hook hook)
+                      (elwl-disconnect connection)))))
             (when (process-live-p server)
               (delete-process server))))
       (delete-directory directory t))))
