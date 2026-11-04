@@ -13,6 +13,7 @@ Normal mode:
   - wl_compositor.create_surface / wl_surface.attach/commit/frame
   - wl_shm.create_pool / wl_shm_pool.create_buffer / wl_buffer.release
   - zwlr_layer_shell_v1.get_layer_surface / layer-surface configure/ack
+  - xdg_wm_base ping/pong, xdg_surface, xdg_toplevel configure/close
 
 Close mode closes immediately after accepting.
 """
@@ -29,6 +30,7 @@ GLOBALS = [
     (2, "wl_shm", 1),
     (3, "wl_test", 1),
     (4, "zwlr_layer_shell_v1", 5),
+    (5, "xdg_wm_base", 7),
 ]
 
 
@@ -48,6 +50,11 @@ def u32(data: bytes, offset: int) -> int:
 
 def s32(data: bytes, offset: int) -> int:
     return struct.unpack_from("<i", data, offset)[0]
+
+
+def pack_array(values) -> bytes:
+    raw = b"".join(struct.pack("<I", value) for value in values)
+    return struct.pack("<I", len(raw)) + raw + b"\0" * (align4(len(raw)) - len(raw))
 
 
 def read_string(data: bytes, offset: int):
@@ -92,6 +99,9 @@ def main() -> int:
     buffers = {}
     layer_surfaces = {}
     layer_shell_id = None
+    xdg_wm_id = None
+    xdg_surfaces = {}
+    xdg_toplevels = {}
     pending_fds = []
 
     def record(kind: str, **fields) -> None:
@@ -122,7 +132,7 @@ def main() -> int:
                width=width, height=height)
 
     def handle(object_id: int, opcode: int, body: bytes) -> None:
-        nonlocal registry_id, test_id, layer_shell_id
+        nonlocal registry_id, test_id, layer_shell_id, xdg_wm_id
 
         if object_id == 1 and opcode == 0:  # wl_display.sync
             callback = u32(body, 0)
@@ -147,6 +157,10 @@ def main() -> int:
                 test_id = new_id
             elif interface == "zwlr_layer_shell_v1":
                 layer_shell_id = new_id
+            elif interface == "xdg_wm_base":
+                xdg_wm_id = new_id
+                event(new_id, 0, struct.pack("<I", 77))
+                record("xdg_ping", id=new_id, serial=77)
             result.write(json.dumps({
                 "name": name,
                 "interface": interface,
@@ -169,6 +183,88 @@ def main() -> int:
             name = u32(body, 0)
             if registry_id is not None:
                 event(registry_id, 1, struct.pack("<I", name))
+            return
+
+        if test_id is not None and object_id == test_id and opcode == 2:
+            # wl_test.close_toplevel
+            toplevel_id = u32(body, 0)
+            if toplevel_id in xdg_toplevels:
+                event(toplevel_id, 1)
+                record("xdg_close", id=toplevel_id)
+            return
+
+        if xdg_wm_id is not None and object_id == xdg_wm_id:
+            if opcode == 0:  # destroy
+                record("xdg_wm_destroy", id=object_id)
+            elif opcode == 1:  # create_positioner
+                record("xdg_positioner", id=u32(body, 0))
+            elif opcode == 2:  # get_xdg_surface
+                new_id = u32(body, 0)
+                surface_id = u32(body, 4)
+                xdg_surfaces[new_id] = {
+                    "surface": surface_id,
+                    "configured": False,
+                    "toplevel": None,
+                }
+                if surface_id in surfaces:
+                    surfaces[surface_id]["xdg_surface"] = new_id
+                record("xdg_surface", id=new_id, surface=surface_id)
+            elif opcode == 3:  # pong
+                record("xdg_pong", id=object_id, serial=u32(body, 0))
+            return
+
+        if object_id in xdg_surfaces:
+            state = xdg_surfaces[object_id]
+            if opcode == 0:  # destroy
+                record("xdg_surface_destroy", id=object_id)
+            elif opcode == 1:  # get_toplevel
+                new_id = u32(body, 0)
+                state["toplevel"] = new_id
+                xdg_toplevels[new_id] = {"xdg_surface": object_id}
+                record("xdg_toplevel", id=new_id, xdg_surface=object_id)
+            elif opcode == 2:  # get_popup
+                record("xdg_popup", id=u32(body, 0))
+            elif opcode == 3:  # set_window_geometry
+                record("xdg_geometry", id=object_id,
+                       x=s32(body, 0), y=s32(body, 4),
+                       width=s32(body, 8), height=s32(body, 12))
+            elif opcode == 4:  # ack_configure
+                record("xdg_ack", id=object_id, serial=u32(body, 0))
+            return
+
+        if object_id in xdg_toplevels:
+            if opcode == 0:
+                record("xdg_toplevel_destroy", id=object_id)
+            elif opcode == 1:
+                record("xdg_parent", id=object_id, parent=u32(body, 0))
+            elif opcode == 2:
+                title, _ = read_string(body, 0)
+                record("xdg_title", id=object_id, title=title)
+            elif opcode == 3:
+                app_id, _ = read_string(body, 0)
+                record("xdg_app_id", id=object_id, app_id=app_id)
+            elif opcode == 4:
+                record("xdg_show_menu", id=object_id)
+            elif opcode == 5:
+                record("xdg_move", id=object_id)
+            elif opcode == 6:
+                record("xdg_resize", id=object_id)
+            elif opcode == 7:
+                record("xdg_max_size", id=object_id,
+                       width=s32(body, 0), height=s32(body, 4))
+            elif opcode == 8:
+                record("xdg_min_size", id=object_id,
+                       width=s32(body, 0), height=s32(body, 4))
+            elif opcode == 9:
+                record("xdg_maximize", id=object_id)
+            elif opcode == 10:
+                record("xdg_unmaximize", id=object_id)
+            elif opcode == 11:
+                record("xdg_fullscreen", id=object_id, output=u32(body, 0))
+            elif opcode == 12:
+                record("xdg_unfullscreen", id=object_id)
+            elif opcode == 13:
+                record("xdg_minimize", id=object_id)
             return
 
         if object_id == bound_ids.get("wl_compositor") and opcode == 0:
@@ -195,9 +291,24 @@ def main() -> int:
                 record("frame", surface=object_id, callback=callback)
             elif opcode == 3:  # commit
                 layer_id = state.get("layer_surface")
+                xdg_id = state.get("xdg_surface")
                 if layer_id is not None and not layer_surfaces[layer_id].get(
                         "configured"):
                     configure_layer_surface(layer_id)
+                elif xdg_id is not None and not xdg_surfaces[xdg_id].get(
+                        "configured"):
+                    toplevel_id = xdg_surfaces[xdg_id].get("toplevel")
+                    if toplevel_id is not None:
+                        event(toplevel_id, 3, pack_array([1, 2, 3, 4]))
+                        event(toplevel_id, 2, struct.pack("<ii", 800, 600))
+                        event(toplevel_id, 0,
+                              struct.pack("<ii", 640, 480)
+                              + pack_array([1, 4]))
+                        event(xdg_id, 0, struct.pack("<I", 99))
+                        xdg_surfaces[xdg_id]["configured"] = True
+                        record("xdg_configure", id=xdg_id,
+                               toplevel=toplevel_id, serial=99,
+                               width=640, height=480)
                 elif state.get("buffer"):
                     buffer_id = state["buffer"]
                     state["buffer"] = None

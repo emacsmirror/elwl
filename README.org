@@ -5,14 +5,14 @@ elwl is a clean-room Wayland client library for Emacs Lisp.  It is a separate
 project from the `fd-fairy` dynamic module and depends on it only
 through the public Lisp API.
 
-** Status: W3 (lifecycle, shm, and layer shell)**
+** Status: W3 (lifecycle, shm, layer shell, and xdg toplevel)**
 
 W0 parses Wayland protocol XML into plain data and provides a tested wire
 codec.  W1 adds connections, objects, dispatch, `wl_display.sync` roundtrips,
 the registry, binding globals, `delete_id`, and protocol/transport errors.
 W3 adds object invalidation/cleanup, buffer release and frame callbacks,
-shm pools/buffers, surface helpers, and the wlr-layer-shell protocol.
-xdg-shell/toplevel support is still pending.
+shm pools/buffers, surface helpers, wlr-layer-shell, and xdg-shell/toplevel.
+xdg-positioner/xdg-popup support is still pending.
 
 * Layout
 
@@ -27,15 +27,19 @@ xdg-shell/toplevel support is still pending.
 | =elwl-surface.el= | wl_compositor/wl_surface helpers and frame callbacks |
 | =elwl-shm.el= | wl_shm pools, buffers, release tracking, temp-file backing |
 | =elwl-layer-shell.el= | wlr-layer-shell bind/create/configure helpers |
+| =elwl-xdg.el= | xdg_wm_base/xdg_surface/xdg_toplevel helpers |
 | =protocols/wayland.xml= | Vendored core Wayland protocol |
 | =protocols/wlr-layer-shell-unstable-v1.xml= | Vendored layer-shell protocol |
+| =protocols/xdg-shell.xml= | Vendored stable xdg-shell protocol |
 | =test/fixtures/test-protocol.xml= | Hermetic protocol fixture |
 | =test/fixtures/wayland-core.xml= | Core subset used by the W1 fixture |
 | =test/fixtures/fixture_wayland_server.py= | Python Wayland fixture server |
 | =test/elwl-protocol-test.el= | ERT tests for parsing and wire bytes |
 | =test/elwl-connection-test.el= | ERT tests for connection/registry/roundtrip |
 | =test/elwl-w3-test.el= | ERT tests for lifecycle, shm, frame callbacks, layer shell |
+| =test/elwl-xdg-test.el= | ERT tests for xdg-shell/toplevel |
 | =demo/elwl-layer-shell-demo.el= | Live layer-shell configure/commit smoke test |
+| =demo/elwl-xdg-demo.el= | Live xdg-toplevel configure/commit smoke test |
 | =scripts/checkdoc.el= | Batch checkdoc runner |
 | =scripts/package-lint.el= | Batch package-lint runner |
 | =maak.scm= | =maak compile= / =maak test= / =maak checkdoc= / =maak package-lint= |
@@ -98,9 +102,10 @@ xdg-shell/toplevel support is still pending.
 maak test
 #+end_src
 
-There are 26 ERT tests: 12 protocol/wire tests, 7 connection/registry tests,
-and 7 W3 lifecycle/shm/layer-shell tests.  The connection and W3 tests use the
-Python fixture server and therefore need the `fd-fairy` module.  By default `maak` looks for it in
+There are 28 ERT tests: 12 protocol/wire, 7 connection/registry, 7
+lifecycle/shm/layer-shell, and 2 xdg-toplevel tests.  The connection, W3, and
+xdg tests use the Python fixture server and therefore need the `fd-fairy`
+module.  By default `maak` looks for it in
 `../process-send-message`; override with `ELWL_FD_FAIRY_DIR` or `FD_FAIRY_MODULE`:
 
 #+begin_src shell
@@ -109,7 +114,8 @@ ELWL_FD_FAIRY_DIR=/path/to/process-send-message maak test
 
 The protocol tests are hermetic and can be run without the native module via
 `maak test-protocol`; one optional test parses the installed `wayland.xml` and
-pins the real `create-pool`/`keymap` layouts.
+pins the real `create-pool`/`keymap` layouts.  `maak test-xdg` runs just the
+xdg-shell suite.
 
 * Linting
 
@@ -125,7 +131,9 @@ W1 was also checked against the running compositor: 42 globals, and binding
 `wl_compositor` v4 and `wl_shm` v1 succeeded.  The optional real-XML test also
 packs `wl_shm_pool.create_buffer` with the qualified `wl_shm.format` enum.
 W3 covers the layer-shell configure/ack/commit sequence with a buffer, plus
-buffer release and frame callbacks, against the fixture server.
+buffer release and frame callbacks, against the fixture server.  The xdg suite
+covers ping/pong, xdg_surface configure/ack, toplevel width/height/states,
+configure bounds, wm capabilities, metadata requests, shm commit, and close.
 
 * Live layer-shell smoke test
 
@@ -143,6 +151,21 @@ Verified against the running compositor:
 
 #+begin_example
 configure: serial=157334 width=320 height=200
+buffer release observed: no (normal while mapped)
+#+end_example
+
+* Live xdg-toplevel smoke test
+
+#+begin_src shell
+maak demo-xdg
+#+end_src
+
+This creates a normal 320x200 xdg toplevel with an shm buffer, handles
+configure/ack, keeps it visible until =ELWL_DEMO_SECONDS= expires, and cleans
+up.  Verified against the running compositor:
+
+#+begin_example
+configure: width=2560 height=1398 states=(maximized activated) caps=(maximize fullscreen minimize)
 buffer release observed: no (normal while mapped)
 #+end_example
 
@@ -167,4 +190,7 @@ During development, point `load-path` at the module repository and set
   (bind, get-layer-surface, size/anchor/margin/exclusive-zone/keyboard
   interactivity/set-layer/ack-configure/destroy).  It is not part of core
   Wayland; the XML is vendored under =protocols/=.
+- The xdg module covers xdg_wm_base (including automatic ping/pong),
+  xdg_surface configure/ack, and xdg_toplevel metadata/state/close.  Popups
+  and positioners are not implemented yet.
 - The license is GPLv3; see =COPYING=.

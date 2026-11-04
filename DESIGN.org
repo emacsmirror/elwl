@@ -305,10 +305,16 @@ focus, grabs, and text input are not just another protocol module.
 - Verified against the running compositor: 42 globals; binding
   =wl_compositor= v4 and =wl_shm= v1 succeeded.
 
-** W2 — Shm and xdg surface
+** W2 — Shm and xdg surface (implemented)
 
 - =wl_compositor=, =wl_surface=, =wl_shm=, =wl_shm_pool=, =wl_buffer=.
 - Temp-file shm pool; xdg toplevel; configure/ack/commit.
+- =elwl-xdg.el= covers =xdg_wm_base= ping/pong, =xdg_surface= configure/ack,
+  and =xdg_toplevel= metadata, state decoding, configure bounds, wm
+  capabilities, and close.
+- Fixture and ERT coverage in =test/elwl-xdg-test.el=; live toplevel smoke
+  test in =demo/elwl-xdg-demo.el= (task =maak demo-xdg=).
+- xdg-positioner/xdg-popup remain pending.
 - Reimplement the M3 demo and compare behavior with =examples/ewx=.
 
 ** W3 — Lifecycle and events (implemented)

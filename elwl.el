@@ -25,8 +25,8 @@
 ;;
 ;; Current status: W3.  Protocol XML parsing, wire encoding, connections,
 ;; objects, dispatch, roundtrips, the registry, shm buffers, surface/frame
-;; callbacks, lifecycle cleanup, and wlr-layer-shell are implemented.
-;; xdg-shell/toplevel support is still pending.
+;; callbacks, lifecycle cleanup, wlr-layer-shell, and xdg-shell/toplevel are
+;; implemented.
 
 ;;; Code:
 
@@ -38,6 +38,7 @@
 (require 'elwl-surface)
 (require 'elwl-shm)
 (require 'elwl-layer-shell)
+(require 'elwl-xdg)
 
 (provide 'elwl)
 ;;; elwl.el ends here

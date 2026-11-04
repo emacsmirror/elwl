@@ -2,7 +2,13 @@
   #:declarative? #t
   #:use-module (ice-9 format)
   #:use-module (maak maak)
-  #:export (default all compile test test-protocol test-connection test-w3 demo-layer-shell checkdoc package-lint check clean))
+  #:use-module (srfi srfi-13)
+  #:export (default all compile test
+             test-protocol test-connection test-w3
+             test-xdg
+             demo-xdg demo-layer-shell
+             checkdoc package-lint check
+             clean))
 
 (define emacs (or (getenv "EMACS") "emacs"))
 (define fd-fairy-dir
@@ -22,12 +28,13 @@
     "elwl-registry.el"
     "elwl-surface.el"
     "elwl-shm.el"
-    "elwl-layer-shell.el"))
-(define source-args
-  "elwl.el elwl-protocol.el elwl-object.el elwl-wire.el elwl-connection.el elwl-registry.el elwl-surface.el elwl-shm.el elwl-layer-shell.el")
+    "elwl-layer-shell.el"
+    "elwl-xdg.el"))
+(define source-args (string-join source-files " "))
 (define protocol-test "test/elwl-protocol-test.el")
 (define connection-test "test/elwl-connection-test.el")
 (define w3-test "test/elwl-w3-test.el")
+(define xdg-test "test/elwl-xdg-test.el")
 
 (define (compile)
   "Byte-compile the elwl sources.
@@ -65,12 +72,24 @@ The connection layer requires the fd-fairy module; ELWL_FD_FAIRY_DIR
   ($ (list (format #f "FD_FAIRY_MODULE=~a ~a -Q --batch -L . -L ~a -l ~a -f ert-run-tests-batch-and-exit"
                    fd-fairy-module emacs fd-fairy-dir w3-test))))
 
+(define (test-xdg)
+  "Run the xdg-shell toplevel ERT suite."
+  (compile)
+  ($ (list (format #f "FD_FAIRY_MODULE=~a ~a -Q --batch -L . -L ~a -l ~a -f ert-run-tests-batch-and-exit"
+                   fd-fairy-module emacs fd-fairy-dir xdg-test))))
+
 (define (test)
   "Run all ERT suites."
   (compile)
   (test-protocol)
   (test-connection)
-  (test-w3))
+  (test-w3)
+  (test-xdg))
+
+(define (demo-xdg)
+  "Run the live xdg-toplevel smoke test against WAYLAND_DISPLAY."
+  ($ (list (format #f "FD_FAIRY_MODULE=~a ~a -Q --batch -L . -L ~a -l demo/elwl-xdg-demo.el"
+                   fd-fairy-module emacs fd-fairy-dir))))
 
 (define (demo-layer-shell)
   "Run the live layer-shell smoke test against WAYLAND_DISPLAY."

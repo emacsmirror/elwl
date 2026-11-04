@@ -2,3 +2,4 @@
 /test/*.elc
 *~
 .#*
+__pycache__/

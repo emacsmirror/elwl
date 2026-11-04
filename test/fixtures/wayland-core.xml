@@ -108,6 +108,9 @@
     <request name="remove_global">
       <arg name="name" type="uint"/>
     </request>
+    <request name="close_toplevel">
+      <arg name="toplevel" type="object" interface="xdg_toplevel"/>
+    </request>
   </interface>
 
   <interface name="zwlr_layer_shell_v1" version="5">
@@ -188,6 +191,138 @@
       <entry name="invalid_anchor" value="2"/>
       <entry name="invalid_keyboard_interactivity" value="3"/>
       <entry name="invalid_exclusive_edge" value="4"/>
+    </enum>
+  </interface>
+
+  <interface name="xdg_wm_base" version="7">
+    <request name="destroy" type="destructor"/>
+    <request name="create_positioner">
+      <arg name="id" type="new_id" interface="xdg_positioner"/>
+    </request>
+    <request name="get_xdg_surface">
+      <arg name="id" type="new_id" interface="xdg_surface"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+    <request name="pong">
+      <arg name="serial" type="uint"/>
+    </request>
+    <event name="ping">
+      <arg name="serial" type="uint"/>
+    </event>
+    <enum name="error">
+      <entry name="role" value="0"/>
+      <entry name="defunct-surfaces" value="1"/>
+      <entry name="unresponsive" value="6"/>
+    </enum>
+  </interface>
+
+  <interface name="xdg_surface" version="7">
+    <request name="destroy" type="destructor"/>
+    <request name="get_toplevel">
+      <arg name="id" type="new_id" interface="xdg_toplevel"/>
+    </request>
+    <request name="get_popup">
+      <arg name="id" type="new_id" interface="xdg_popup"/>
+      <arg name="parent" type="object" interface="xdg_surface" allow-null="true"/>
+      <arg name="positioner" type="object" interface="xdg_positioner"/>
+    </request>
+    <request name="set_window_geometry">
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+    <request name="ack_configure">
+      <arg name="serial" type="uint"/>
+    </request>
+    <event name="configure">
+      <arg name="serial" type="uint"/>
+    </event>
+    <enum name="error">
+      <entry name="not-constructed" value="1"/>
+      <entry name="already-constructed" value="2"/>
+      <entry name="unconfigured-buffer" value="3"/>
+      <entry name="invalid-serial" value="4"/>
+    </enum>
+  </interface>
+
+  <interface name="xdg_toplevel" version="7">
+    <request name="destroy" type="destructor"/>
+    <request name="set_parent">
+      <arg name="parent" type="object" interface="xdg_toplevel" allow-null="true"/>
+    </request>
+    <request name="set_title">
+      <arg name="title" type="string"/>
+    </request>
+    <request name="set_app_id">
+      <arg name="app_id" type="string"/>
+    </request>
+    <request name="show_window_menu">
+      <arg name="seat" type="object" interface="wl_seat"/>
+      <arg name="serial" type="uint"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+    </request>
+    <request name="move">
+      <arg name="seat" type="object" interface="wl_seat"/>
+      <arg name="serial" type="uint"/>
+    </request>
+    <request name="resize">
+      <arg name="seat" type="object" interface="wl_seat"/>
+      <arg name="serial" type="uint"/>
+      <arg name="edges" type="uint" enum="resize_edge"/>
+    </request>
+    <request name="set_max_size">
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+    <request name="set_min_size">
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+    <request name="set_maximized"/>
+    <request name="unset_maximized"/>
+    <request name="set_fullscreen">
+      <arg name="output" type="object" interface="wl_output" allow-null="true"/>
+    </request>
+    <request name="unset_fullscreen"/>
+    <request name="set_minimized"/>
+    <event name="configure">
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+      <arg name="states" type="array"/>
+    </event>
+    <event name="close"/>
+    <event name="configure_bounds" since="4">
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </event>
+    <event name="wm_capabilities" since="5">
+      <arg name="capabilities" type="array"/>
+    </event>
+    <enum name="resize_edge">
+      <entry name="none" value="0"/>
+      <entry name="top" value="1"/>
+      <entry name="bottom" value="2"/>
+      <entry name="left" value="4"/>
+      <entry name="right" value="8"/>
+    </enum>
+    <enum name="state">
+      <entry name="maximized" value="1"/>
+      <entry name="fullscreen" value="2"/>
+      <entry name="resizing" value="3"/>
+      <entry name="activated" value="4"/>
+      <entry name="tiled_left" value="5"/>
+      <entry name="tiled_right" value="6"/>
+      <entry name="tiled_top" value="7"/>
+      <entry name="tiled_bottom" value="8"/>
+      <entry name="suspended" value="9"/>
+    </enum>
+    <enum name="wm_capabilities" since="5">
+      <entry name="window_menu" value="1"/>
+      <entry name="maximize" value="2"/>
+      <entry name="fullscreen" value="3"/>
+      <entry name="minimize" value="4"/>
     </enum>
   </interface>
 </protocol>

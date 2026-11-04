@@ -231,6 +231,11 @@ When nil, use the protocols/ directory next to elwl-protocol.el."
    (elwl--protocol-path "wlr-layer-shell-unstable-v1.xml"
                         "ELWL_LAYER_SHELL_XML")))
 
+(defun elwl-protocol-load-xdg-shell ()
+  "Load the stable xdg-shell protocol from the shipped XML."
+  (elwl-protocol-load-file
+   (elwl--protocol-path "xdg-shell.xml" "ELWL_XDG_SHELL_XML")))
+
 (defun elwl-protocol-interface (protocol name)
   "Return the interface NAME from PROTOCOL, or nil."
   (cl-find name (elwl-protocol-interfaces protocol)
