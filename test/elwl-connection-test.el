@@ -236,5 +236,30 @@ A destructive append makes the second lookup circular."
     (should (elwl-connection-interface connection 'wl-test-child))
     (should (elwl-connection-interface connection 'wl-test-child))
     (should (elwl-connection-interface connection 'wl-display))))
+
+(ert-deftest elwl-nonblocking-pump ()
+  "The pump timer dispatches messages without an explicit `elwl-dispatch'."
+  (let* ((directory (make-temp-file "elwl-pump-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "binds.jsonl" directory)))
+    (unwind-protect
+        (elwl-connection-test--with-server socket-path result-path
+          (let ((connection (elwl-connection-test--connect socket-path)))
+            (unwind-protect
+                (progn
+                  (let ((timer (elwl-start connection 0.01)))
+                    (should (timerp timer))
+                    (should (elwl-connection-pump-timer connection))
+                    (let ((registry (elwl-get-registry connection)))
+                      (should (elwl-connection-test--wait-for
+                               (lambda ()
+                                 (elwl-registry-find registry 'wl-compositor))
+                               2))
+                      (should (> (elwl-connection-dispatched connection) 0)))
+                    (elwl-stop connection)
+                    (should-not (elwl-connection-pump-timer connection))))
+              (elwl-disconnect connection))))
+      (delete-directory directory t))))
+
 (provide 'elwl-connection-test)
 ;;; elwl-connection-test.el ends here

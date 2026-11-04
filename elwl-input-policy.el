@@ -163,8 +163,10 @@ released automatically when POPUP receives popup_done."
     (when (and (elwl-input-policy-inject policy)
                (eq (alist-get 'state arguments) 'pressed)
                (plist-get translated :key-sequence))
-      (unread-command-events
-       (listify-key-sequence (plist-get translated :key-sequence))))
+      (setq unread-command-events
+            (append (listify-key-sequence
+                     (plist-get translated :key-sequence))
+                    unread-command-events)))
     (elwl-input-policy--dispatch policy 'keyboard target event)))
 
 (defun elwl-input-policy--handle-pointer (policy event-name arguments)

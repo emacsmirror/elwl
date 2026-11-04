@@ -86,6 +86,23 @@ focus/grab policy layer.
 - Eager wire-codec preparation at connect time, so codecs are not created
   halfway through a dispatch.
 
+* Non-blocking pump
+
+The connection filter already dispatches messages when Emacs services the
+wakeup pipe, but applications can install a timer-based pump for the normal
+command loop:
+
+#+begin_src emacs-lisp
+(elwl-start connection)   ; recurring non-blocking pump
+;; ...
+(elwl-stop connection)    ; or elwl-disconnect stops it automatically
+#+end_src
+
+`elwl-pump` performs one non-blocking pass.  The interval defaults to
+`elwl-pump-interval` (0.05 seconds) and can be overridden with the optional
+argument to `elwl-start`.  Transport/protocol errors stop the timer instead of
+signaling from a timer callback.
+
 * Connection example
 
 #+begin_src emacs-lisp
@@ -114,7 +131,7 @@ focus/grab policy layer.
 maak test
 #+end_src
 
-There are 35 ERT tests: 12 protocol/wire, 7 connection/registry, 7
+There are 36 ERT tests: 12 protocol/wire, 8 connection/registry, 7
 lifecycle/shm/layer-shell, 3 xdg toplevel/positioner/popup, 4 input/output,
 and 2 translation/focus/grab tests.  The connection, W3, and
 xdg tests use the Python fixture server and therefore need the `fd-fairy`

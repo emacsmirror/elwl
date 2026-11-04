@@ -45,7 +45,14 @@
   (registry nil)
   (closed nil)
   (error nil)
-  (dispatched 0 :type integer))
+  (dispatched 0 :type integer)
+  (pump-timer nil)
+  (pumping nil))
+
+(defcustom elwl-pump-interval 0.05
+  "Interval in seconds between non-blocking pump timer runs."
+  :type 'number
+  :group 'elwl)
 
 (defun elwl--default-socket ()
   "Return the socket path for WAYLAND_DISPLAY/XDG_RUNTIME_DIR."
@@ -257,8 +264,58 @@ WAYLAND_DISPLAY under XDG_RUNTIME_DIR.  Return an `elwl-connection'."
                        (elwl-connection--sentinel connection process event))))
     connection))
 
+(defun elwl-stop (connection)
+  "Stop CONNECTION's non-blocking pump timer, if any."
+  (when (elwl-connection-p connection)
+    (let ((timer (elwl-connection-pump-timer connection)))
+      (when timer
+        (ignore-errors (cancel-timer timer))))
+    (setf (elwl-connection-pump-timer connection) nil))
+  nil)
+
+(defun elwl-pump (connection)
+  "Drain pending output on CONNECTION without blocking.
+Signal protocol/transport errors like `elwl-dispatch'."
+  (elwl-dispatch connection 0))
+
+(defun elwl-connection--pump-timer (connection)
+  "Timer callback for CONNECTION's non-blocking pump."
+  (unless (elwl-connection-pumping connection)
+    (setf (elwl-connection-pumping connection) t)
+    (unwind-protect
+        (condition-case err
+            (when (elwl-connection-live-p connection)
+              (elwl-pump connection))
+          (elwl-transport-error
+           (elwl-stop connection))
+          (elwl-protocol-error
+           (elwl-stop connection)
+           (message "elwl protocol error while pumping: %S" err))
+          (error
+           (elwl-stop connection)
+           (message "elwl pump error: %S" err)))
+      (setf (elwl-connection-pumping connection) nil))))
+
+(defun elwl-start (connection &optional interval)
+  "Start a non-blocking pump timer for CONNECTION.
+INTERVAL defaults to `elwl-pump-interval'.  Return the timer.  Call
+`elwl-stop' or `elwl-disconnect' to stop it."
+  (unless (elwl-connection-p connection)
+    (signal 'wrong-type-argument (list 'elwl-connection-p connection)))
+  (unless (elwl-connection-live-p connection)
+    (signal 'elwl-transport-error
+            (list "Wayland connection is not open")))
+  (elwl-stop connection)
+  (let ((timer (run-at-time
+                0 (or interval elwl-pump-interval)
+                (lambda ()
+                  (elwl-connection--pump-timer connection)))))
+    (setf (elwl-connection-pump-timer connection) timer)
+    timer))
+
 (defun elwl-connection-cleanup (connection)
   "Release CONNECTION's objects, fds, and receive state."
+  (elwl-stop connection)
   (maphash (lambda (_id object)
              (elwl-object-invalidate object))
            (elwl-connection-objects connection))
@@ -274,6 +331,7 @@ WAYLAND_DISPLAY under XDG_RUNTIME_DIR.  Return an `elwl-connection'."
 (defun elwl-disconnect (connection)
   "Close CONNECTION, if open, and release its objects and descriptors."
   (when (elwl-connection-p connection)
+    (elwl-stop connection)
     (setf (elwl-connection-closed connection) t)
     (elwl-connection-cleanup connection)
     (let ((process (elwl-connection-process connection)))

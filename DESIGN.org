@@ -160,6 +160,9 @@ Public API:
 - =(elwl-disconnect connection)=
 - =(elwl-dispatch connection &optional timeout)= — read and dispatch all
   complete messages.
+- =(elwl-pump connection)= — one non-blocking dispatch pass.
+- =(elwl-start connection &optional interval)= / =(elwl-stop connection)= —
+  install/remove a recurring non-blocking pump timer.
 - =(elwl-roundtrip connection)= — send =wl_display.sync=, wait for the
   callback, dispatch until it fires.
 - =(elwl-connection-get connection jid)= / object table helpers.
@@ -301,7 +304,7 @@ focus, grabs, and text input are not just another protocol module.
   can share structure, and =mapcan= would otherwise create circular lists.
 - Fixture server in =test/fixtures/fixture_wayland_server.py= covers globals,
   sync/delete_id, bind logging, global_remove, protocol errors, and transport
-  close.  Six ERT tests in =test/elwl-connection-test.el=.
+  close.  Eight ERT tests in =test/elwl-connection-test.el=.
 - Verified against the running compositor: 42 globals; binding
   =wl_compositor= v4 and =wl_shm= v1 succeeded.
 
