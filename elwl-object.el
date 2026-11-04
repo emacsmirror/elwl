@@ -41,10 +41,20 @@ Multiple listeners per event are allowed.  Return FUNCTION."
       (setcdr entry (delq function (cdr entry)))))
   function)
 
+(defun elwl-object-invalidate (object)
+  "Mark OBJECT destroyed and drop its listeners.
+The object stays in the connection table until its server-side id is
+released, so ids are not reused too early."
+  (setf (elwl-object-destroyed object) t)
+  (setf (elwl-object-listeners object) nil)
+  object)
+
 (defun elwl-object-dispatch (object event arguments)
-  "Call all EVENT listeners of OBJECT with ARGUMENTS."
-  (dolist (function (cdr (assq event (elwl-object-listeners object))))
-    (funcall function object arguments))
+  "Call all EVENT listeners of OBJECT with ARGUMENTS.
+Destroyed objects receive no events."
+  (unless (elwl-object-destroyed object)
+    (dolist (function (cdr (assq event (elwl-object-listeners object))))
+      (funcall function object arguments)))
   nil)
 
 (provide 'elwl-object)

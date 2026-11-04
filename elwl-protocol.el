@@ -59,7 +59,8 @@
 
 (cl-defstruct (elwl-enum (:constructor elwl-enum--make) (:copier nil))
   (name nil :type symbol :read-only t)
-  (entries nil :type list :read-only t))
+  (entries nil :type list :read-only t)
+  (bitfield nil :type boolean :read-only t))
 
 (cl-defstruct (elwl-interface (:constructor elwl-interface--make)
                               (:copier nil))
@@ -122,6 +123,7 @@ Return DEFAULT if STRING is nil."
   "Parse the enum NODE."
   (elwl-enum--make
    :name (elwl--intern (dom-attr node 'name))
+   :bitfield (elwl--bool (dom-attr node 'bitfield))
    :entries
    (mapcar (lambda (entry)
              (elwl-enum-entry--make

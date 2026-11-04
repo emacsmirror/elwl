@@ -38,6 +38,7 @@
   (fds nil :type list)
   (objects (make-hash-table :test #'eql) :read-only t)
   (globals (make-hash-table :test #'eql) :read-only t)
+  (global-objects (make-hash-table :test #'eql) :read-only t)
   (next-id 2 :type integer)
   (free-ids nil :type list)
   (display nil)
@@ -78,8 +79,12 @@
   "Remove object ID from CONNECTION and make its id reusable."
   (let ((object (gethash id (elwl-connection-objects connection))))
     (when object
-      (setf (elwl-object-destroyed object) t)
+      (elwl-object-invalidate object)
       (remhash id (elwl-connection-objects connection))
+      (maphash (lambda (name bound)
+                 (when (eq bound object)
+                   (remhash name (elwl-connection-global-objects connection))))
+               (elwl-connection-global-objects connection))
       (unless (= id 1)
         (push id (elwl-connection-free-ids connection))))))
 
@@ -128,11 +133,12 @@
     (let* ((connection (elwl-object-connection object))
            (interface (elwl-connection-interface
                        connection (elwl-object-interface object)))
-           (destructor (cl-find-if #'elwl-request-destructor
-                                   (elwl-interface-requests interface))))
-      (when destructor
+           (destructor (and interface
+                            (cl-find-if #'elwl-request-destructor
+                                        (elwl-interface-requests interface)))))
+      (when (and destructor (elwl-connection-live-p connection))
         (elwl-request object (elwl-request-name destructor) nil))
-      (setf (elwl-object-destroyed object) t)))
+      (elwl-object-invalidate object)))
   object)
 
 (defun elwl-connection-live-p (connection)
@@ -151,7 +157,7 @@
   "Dispatch one parsed MESSAGE on CONNECTION."
   (pcase-let ((`(,id ,opcode ,body) message))
     (let ((object (elwl-connection-object connection id)))
-      (when object
+      (when (and object (not (elwl-object-destroyed object)))
         (let* ((interface-name (elwl-object-interface object))
                (interface (elwl-connection-interface connection interface-name))
                (event (and interface
@@ -248,10 +254,25 @@ WAYLAND_DISPLAY under XDG_RUNTIME_DIR.  Return an `elwl-connection'."
                        (elwl-connection--sentinel connection process event))))
     connection))
 
+(defun elwl-connection-cleanup (connection)
+  "Release CONNECTION's objects, fds, and receive state."
+  (maphash (lambda (_id object)
+             (elwl-object-invalidate object))
+           (elwl-connection-objects connection))
+  (clrhash (elwl-connection-objects connection))
+  (clrhash (elwl-connection-globals connection))
+  (clrhash (elwl-connection-global-objects connection))
+  (dolist (fd (elwl-connection-fds connection))
+    (ignore-errors (unix-domain-process-close-fd fd)))
+  (setf (elwl-connection-fds connection) nil)
+  (setf (elwl-connection-buffer connection) "")
+  nil)
+
 (defun elwl-disconnect (connection)
-  "Close CONNECTION, if open."
+  "Close CONNECTION, if open, and release its objects and descriptors."
   (when (elwl-connection-p connection)
     (setf (elwl-connection-closed connection) t)
+    (elwl-connection-cleanup connection)
     (let ((process (elwl-connection-process connection)))
       (when process
         (ignore-errors (unix-domain-process-close process)))))
@@ -264,6 +285,9 @@ least one message was dispatched.  Signal `elwl-protocol-error' or
 `elwl-transport-error' as appropriate."
   (unless (elwl-connection-p connection)
     (signal 'wrong-type-argument (list 'elwl-connection-p connection)))
+  (unless (elwl-connection-live-p connection)
+    (signal 'elwl-transport-error
+            (list "Wayland connection is not open")))
   (let ((before (elwl-connection-dispatched connection)))
     (unix-domain-process-accept (elwl-connection-process connection) timeout)
     (elwl-connection--parse connection)

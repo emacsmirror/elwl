@@ -197,9 +197,14 @@ through the owning protocol."
       (and name (elwl-interface-enum interface name)))))
 
 (defun elwl-wire--enum-value (interface arg value)
-  "Return the integer wire value for VALUE of enum ARG on INTERFACE."
+  "Return the integer wire value for VALUE of enum ARG on INTERFACE.
+VALUE may be an integer, an enum symbol, or a list of enum symbols for a
+bitfield."
   (cond
    ((integerp value) value)
+   ((and (consp value) (cl-every #'symbolp value))
+    (cl-loop for symbol in value
+             sum (elwl-wire--enum-value interface arg symbol)))
    ((symbolp value)
     (let* ((enum (elwl-wire--enum interface arg))
            (entry (and enum (elwl-enum-entry-by-name enum value))))
@@ -294,9 +299,15 @@ the queue."
               (error "No file descriptor received for argument %s" name))
             (setf (alist-get name arguments) fd)))
          ((elwl-arg-enum arg)
-          (setf (alist-get name arguments)
-                (elwl-wire--enum-name interface arg
-                                      (alist-get name arguments))))
+          (let* ((enum (elwl-wire--enum interface arg))
+                 (value (alist-get name arguments)))
+            (setf (alist-get name arguments)
+                  (if (elwl-enum-bitfield enum)
+                      (cl-loop for entry in (elwl-enum-entries enum)
+                               when (/= 0 (logand value
+                                                  (elwl-enum-entry-value entry)))
+                               collect (elwl-enum-entry-name entry))
+                    (elwl-wire--enum-name interface arg value)))))
          ((eq type 'fixed)
           (setf (alist-get name arguments)
                 (/ (alist-get name arguments) 256.0)))

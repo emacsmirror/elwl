@@ -35,9 +35,13 @@
 
 (defun elwl-registry--global-remove (registry arguments)
   "Handle a wl_registry.global_remove ARGUMENTS event for REGISTRY."
-  (let ((connection (elwl-object-connection registry)))
-    (remhash (alist-get 'name arguments)
-             (elwl-connection-globals connection))))
+  (let* ((connection (elwl-object-connection registry))
+         (name (alist-get 'name arguments))
+         (object (gethash name (elwl-connection-global-objects connection))))
+    (when object
+      (elwl-object-invalidate object)
+      (remhash name (elwl-connection-global-objects connection)))
+    (remhash name (elwl-connection-globals connection))))
 
 (defun elwl-get-registry (connection)
   "Return CONNECTION's wl_registry, creating it on first use."
@@ -83,6 +87,7 @@ new client object."
                           (cons 'id object)
                           (cons 'id-interface wire)
                           (cons 'id-version version)))
+      (puthash name object (elwl-connection-global-objects connection))
       object)))
 
 (provide 'elwl-registry)
