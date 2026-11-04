@@ -66,7 +66,7 @@
                             :app-id "org.example.elwl-frame-demo"))
                  (width elwl-frame-demo-width)
                  (height elwl-frame-demo-height)
-                 (pools nil)
+                 (pool nil)
                  (buffers nil)
                  (scheduler nil)
                  (frames 0))
@@ -81,13 +81,11 @@
             (when (or (zerop width) (zerop height))
               (setq width elwl-frame-demo-width
                     height elwl-frame-demo-height))
-            (setq pools
-                  (list (elwl-shm-create-pool shm (* width height 4))
-                        (elwl-shm-create-pool shm (* width height 4))))
+            (setq pool (elwl-shm-create-pool shm (* width height 4 2)))
             (setq buffers
-                  (cl-loop for pool in pools
-                           collect (elwl-shm-pool-create-buffer
-                                    pool width height)))
+                  (list (elwl-shm-pool-create-buffer pool width height nil 0)
+                        (elwl-shm-pool-create-buffer
+                         pool width height nil (* width height 4))))
             (elwl-shm-buffer-acquire (car buffers))
             (elwl-surface-attach surface
                                  (elwl-shm-buffer-object (car buffers)))
@@ -124,8 +122,7 @@
             (elwl-frame-stop scheduler)
             (elwl-shm-buffer-destroy (car buffers))
             (elwl-shm-buffer-destroy (cadr buffers))
-            (dolist (pool pools)
-              (elwl-shm-pool-destroy pool))
+            (elwl-shm-pool-destroy pool)
             (elwl-xdg-toplevel-destroy toplevel)
             (elwl-surface-destroy surface)))
       (elwl-disconnect connection))))
