@@ -58,7 +58,8 @@ Return an `elwl-shm-pool'.  The temporary file is deleted by
   (let* ((connection (elwl-object-connection shm))
          (file (elwl-shm--create-file size))
          (fd (unix-domain-process-open-file file))
-         (object (elwl-object-create connection 'wl-shm-pool)))
+         (object (elwl-object-create connection 'wl-shm-pool
+                                     (elwl-object-version shm))))
     (unwind-protect
         (condition-case err
             (progn
@@ -88,7 +89,8 @@ defaults to zero.  Return an `elwl-shm-buffer', initially busy."
       (error "Buffer %dx%d does not fit in shm pool of %d bytes"
              width height (elwl-shm-pool-size pool)))
     (let* ((connection (elwl-object-connection pool-object))
-           (object (elwl-object-create connection 'wl-buffer))
+           (object (elwl-object-create connection 'wl-buffer
+                                       (elwl-object-version pool-object)))
            (buffer (elwl-shm-buffer--make
                     :object object
                     :pool pool
@@ -111,6 +113,44 @@ defaults to zero.  Return an `elwl-shm-buffer', initially busy."
          (setf (elwl-shm-buffer-busy buffer) nil)))
       buffer)))
 
+(defun elwl-shm-buffer-write (buffer data &optional offset)
+  "Write DATA into BUFFER at OFFSET bytes relative to its region.
+DATA must be a unibyte string no larger than BUFFER's stride * height.
+OFFSET defaults to zero and is relative to the buffer's own offset within
+the shared pool.  The pool file is read-modify-written, so buffers sharing a
+pool are not overwritten.  Return BUFFER."
+  (unless (stringp data)
+    (signal 'wrong-type-argument (list 'stringp data)))
+  (when (multibyte-string-p data)
+    (signal 'wrong-type-argument (list 'unibyte-string-p data)))
+  (let* ((offset (or offset 0))
+         (buffer-size (* (elwl-shm-buffer-stride buffer)
+                         (elwl-shm-buffer-height buffer)))
+         (pool (elwl-shm-buffer-pool buffer))
+         (start (+ (elwl-shm-buffer-offset buffer) offset))
+         (end (+ start (length data)))
+         (file (elwl-shm-pool-file pool)))
+    (unless (and (integerp offset) (>= offset 0))
+      (error "Invalid shm buffer offset %S" offset))
+    (unless (<= (+ offset (length data)) buffer-size)
+      (error "Data of %d bytes at offset %d exceeds buffer size %d"
+             (length data) offset buffer-size))
+    (unless (<= end (elwl-shm-pool-size pool))
+      (error "Write extends beyond shm pool"))
+    (when (> (length data) 0)
+      (let ((existing
+             (with-temp-buffer
+               (set-buffer-multibyte nil)
+               (insert-file-contents-literally file)
+               (buffer-string))))
+        (setq existing
+              (concat (substring existing 0 start)
+                      data
+                      (substring existing end)))
+        (let ((coding-system-for-write 'binary))
+          (write-region existing nil file nil 'silent))))
+    buffer))
+
 (defun elwl-shm-buffer-fill (buffer color)
   "Fill BUFFER with a 32-bit ARGB COLOR.
 The pixel bytes are written in little-endian BGRA order, matching the
@@ -124,13 +164,10 @@ The pixel bytes are written in little-endian BGRA order, matching the
                  (logand (ash color -16) #xff)
                  (logand (ash color -24) #xff)))
          (row (apply #'concat (make-list width pixel)))
-         (data (apply #'concat (make-list height row)))
-         (file (elwl-shm-pool-file (elwl-shm-buffer-pool buffer))))
+         (data (apply #'concat (make-list height row))))
     (when (> (length row) stride)
       (error "Internal error: row is wider than stride"))
-    (let ((coding-system-for-write 'binary))
-      (write-region data nil file nil 'silent))
-    buffer))
+    (elwl-shm-buffer-write buffer data 0)))
 
 (defun elwl-shm-buffer-busy-p (buffer)
   "Return non-nil while BUFFER has not been released by the compositor."

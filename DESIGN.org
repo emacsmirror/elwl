@@ -330,8 +330,8 @@ focus, grabs, and text input are not just another protocol module.
 - =elwl-disconnect= releases objects, listeners, globals, receive state, and
   queued fd handles.
 - Buffer release and =wl_surface.frame= callbacks.
-- =elwl-shm.el=: temp-file-backed pools and buffers, release tracking, pixel
-  fill, cleanup.
+- =elwl-shm.el=: temp-file-backed pools and buffers, release tracking,
+  offset-aware arbitrary pixel writes, solid fill, cleanup.
 - =elwl-surface.el=: compositor/surface helpers and frame callbacks.
 - =elwl-frame.el=: per-surface frame scheduler; one outstanding callback,
   coalesced redraw requests, compositor-clock animation, explicit stop.

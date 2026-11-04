@@ -391,5 +391,35 @@
               (elwl-disconnect connection))))
       (delete-directory directory t))))
 
+
+(ert-deftest elwl-shm-buffer-write-offset ()
+  "Buffer writes honor their pool offset and do not clobber neighbors."
+  (let* ((file (make-temp-file "elwl-shm-write-" nil ".data"))
+         (pool (elwl-shm-pool--make :file file :size 16))
+         (b1 (elwl-shm-buffer--make
+              :pool pool :offset 0 :width 2 :height 1 :stride 8 :busy nil))
+         (b2 (elwl-shm-buffer--make
+              :pool pool :offset 8 :width 2 :height 1 :stride 8 :busy nil)))
+    (unwind-protect
+        (progn
+          (let ((coding-system-for-write 'binary))
+            (write-region (make-string 16 0) nil file nil 'silent))
+          (elwl-shm-buffer-write b2 (unibyte-string 1 2 3 4 5 6 7 8))
+          (with-temp-buffer
+            (set-buffer-multibyte nil)
+            (insert-file-contents-literally file)
+            (should (equal (substring (buffer-string) 0 8) (make-string 8 0)))
+            (should (equal (substring (buffer-string) 8 16)
+                           (unibyte-string 1 2 3 4 5 6 7 8))))
+          (elwl-shm-buffer-fill b1 #x11223344)
+          (with-temp-buffer
+            (set-buffer-multibyte nil)
+            (insert-file-contents-literally file)
+            (should (equal (substring (buffer-string) 0 4)
+                           (unibyte-string #x44 #x33 #x22 #x11)))
+            (should (equal (substring (buffer-string) 8 16)
+                           (unibyte-string 1 2 3 4 5 6 7 8)))))
+      (delete-file file))))
+
 (provide 'elwl-w3-test)
 ;;; elwl-w3-test.el ends here
