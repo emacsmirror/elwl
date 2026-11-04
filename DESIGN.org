@@ -328,8 +328,13 @@ focus, grabs, and text input are not just another protocol module.
 - Fixture-server coverage for the layer-shell configure/ack/commit sequence,
   buffer release, frame callbacks, global_remove, and disconnect cleanup.
   Seven ERT tests in =test/elwl-w3-test.el=.
-- Headless-sway acceptance remains a manual/live check; the fixture covers the
-  deterministic request/event sequence.
+- Live layer-shell smoke test in =demo/elwl-layer-shell-demo.el= (task
+  =maak demo-layer-shell=) verified configure/ack/commit against the running
+  sway compositor.  A mapped layer surface may keep its only buffer referenced,
+  so buffer release is diagnostic there; the fixture covers release.
+- Interface lookup across multiple protocols is non-destructive; a destructive
+  =mapcan= made the second lookup circular.  Regression test in
+  =test/elwl-connection-test.el=.
 
 ** W4 — Input and output
 

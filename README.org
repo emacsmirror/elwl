@@ -35,6 +35,7 @@ xdg-shell/toplevel support is still pending.
 | =test/elwl-protocol-test.el= | ERT tests for parsing and wire bytes |
 | =test/elwl-connection-test.el= | ERT tests for connection/registry/roundtrip |
 | =test/elwl-w3-test.el= | ERT tests for lifecycle, shm, frame callbacks, layer shell |
+| =demo/elwl-layer-shell-demo.el= | Live layer-shell configure/commit smoke test |
 | =scripts/checkdoc.el= | Batch checkdoc runner |
 | =scripts/package-lint.el= | Batch package-lint runner |
 | =maak.scm= | =maak compile= / =maak test= / =maak checkdoc= / =maak package-lint= |
@@ -97,7 +98,7 @@ xdg-shell/toplevel support is still pending.
 maak test
 #+end_src
 
-There are 25 ERT tests: 12 protocol/wire tests, 6 connection/registry tests,
+There are 26 ERT tests: 12 protocol/wire tests, 7 connection/registry tests,
 and 7 W3 lifecycle/shm/layer-shell tests.  The connection and W3 tests use the
 Python fixture server and therefore need the `fd-fairy` module.  By default `maak` looks for it in
 `../process-send-message`; override with `ELWL_FD_FAIRY_DIR` or `FD_FAIRY_MODULE`:
@@ -125,6 +126,25 @@ W1 was also checked against the running compositor: 42 globals, and binding
 packs `wl_shm_pool.create_buffer` with the qualified `wl_shm.format` enum.
 W3 covers the layer-shell configure/ack/commit sequence with a buffer, plus
 buffer release and frame callbacks, against the fixture server.
+
+* Live layer-shell smoke test
+
+#+begin_src shell
+maak demo-layer-shell
+#+end_src
+
+This connects to the compositor in =WAYLAND_DISPLAY=, creates a 320x200
+overlay layer surface in the top-left corner, renders a solid shm buffer, and
+keeps it visible until =ELWL_DEMO_SECONDS= (default 3) expires.  It prints the
+configure serial/size and whether a buffer release was observed; a mapped layer
+surface may legitimately keep its only buffer referenced.
+
+Verified against the running compositor:
+
+#+begin_example
+configure: serial=157334 width=320 height=200
+buffer release observed: no (normal while mapped)
+#+end_example
 
 * Dependency on fd-fairy
 

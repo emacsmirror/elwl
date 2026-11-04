@@ -2,7 +2,7 @@
   #:declarative? #t
   #:use-module (ice-9 format)
   #:use-module (maak maak)
-  #:export (default all compile test test-protocol test-connection test-w3 checkdoc package-lint check clean))
+  #:export (default all compile test test-protocol test-connection test-w3 demo-layer-shell checkdoc package-lint check clean))
 
 (define emacs (or (getenv "EMACS") "emacs"))
 (define fd-fairy-dir
@@ -71,6 +71,11 @@ The connection layer requires the fd-fairy module; ELWL_FD_FAIRY_DIR
   (test-protocol)
   (test-connection)
   (test-w3))
+
+(define (demo-layer-shell)
+  "Run the live layer-shell smoke test against WAYLAND_DISPLAY."
+  ($ (list (format #f "FD_FAIRY_MODULE=~a ~a -Q --batch -L . -L ~a -l demo/elwl-layer-shell-demo.el"
+                   fd-fairy-module emacs fd-fairy-dir))))
 
 (define (checkdoc)
   "Run checkdoc over the package sources."

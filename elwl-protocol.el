@@ -210,8 +210,10 @@ When nil, use the protocols/ directory next to elwl-protocol.el."
       (expand-file-name
        "protocols"
        (file-name-directory
-        (or load-file-name buffer-file-name
-            (locate-library "elwl-protocol"))))))
+        (or (locate-library "elwl-protocol")
+            load-file-name
+            buffer-file-name
+            default-directory)))))
 
 (defun elwl--protocol-path (filename environment)
   "Return the path of FILENAME, or the value of ENVIRONMENT."
