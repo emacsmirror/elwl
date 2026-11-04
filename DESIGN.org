@@ -348,7 +348,10 @@ focus, grabs, and text input are not just another protocol module.
   Eleven ERT tests in =test/elwl-w3-test.el=.
 - Live layer-shell smoke test in =demo/elwl-layer-shell-demo.el= (task
   =maak demo-layer-shell=) verified configure/ack/commit against the running
-  sway compositor.  A mapped layer surface may keep its only buffer referenced,
+  sway compositor.
+- Live full-width layer bar in =demo/elwl-layer-bar-demo.el= (task
+  =maak demo-layer-bar=) verified width-0 top|left|right configuration and a
+  2560x30 buffer against sway.  A mapped layer surface may keep its only buffer referenced,
   so buffer release is diagnostic there; the fixture covers release.
 - Interface lookup across multiple protocols is non-destructive; a destructive
   =mapcan= made the second lookup circular.  Regression test in

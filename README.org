@@ -51,6 +51,7 @@ focus/grab policy layer.
 | =test/elwl-input-test.el= | ERT tests for output, seat, keyboard, pointer, focus, and grabs |
 | =test/elwl-input-policy-test.el= | XKB translation, focus/grab, and injection tests |
 | =demo/elwl-layer-shell-demo.el= | Live layer-shell configure/commit smoke test |
+| =demo/elwl-layer-bar-demo.el= | Live full-width layer-shell bar demo |
 | =demo/elwl-xdg-demo.el= | Live xdg toplevel + popup smoke test |
 | =demo/elwl-input-demo.el= | Live seat/keyboard/pointer smoke test |
 | =demo/elwl-frame-demo.el= | Live frame-scheduled animation demo |
@@ -225,6 +226,25 @@ keymap fd and key state, pointer enter/motion/button/axis/frame events, and
 fixture-driven focus changes with keyboard/pointer grab redirection.
 The policy suite covers XKB keycode/level/modifier translation and the
 focus/grab routing stack.
+
+* Live full-width layer bar
+
+#+begin_src shell
+maak demo-layer-bar
+#+end_src
+
+This creates a top layer surface with `set_size(0, 30)` and `top|left|right`
+anchors, lets the compositor choose the width in configure, and renders a
+solid shm buffer across that width.  Set `ELWL_BAR_HEIGHT` to change the bar
+height and `ELWL_DEMO_SECONDS` to change how long it stays visible.
+
+Verified against the running compositor:
+
+#+begin_example
+bar configure: serial=358190 width=2560 height=30 anchors=top|left|right
+bar buffer: 2560x30, pool=307200 bytes
+buffer release observed: no (normal while mapped)
+#+end_example
 
 * Live layer-shell smoke test
 

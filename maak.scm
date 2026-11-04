@@ -6,7 +6,7 @@
   #:export (default all compile test
              test-protocol test-connection test-w3
              test-xdg test-input test-policy
-             demo-xdg demo-layer-shell demo-input demo-frame
+             demo-xdg demo-layer-shell demo-layer-bar demo-input demo-frame
              checkdoc package-lint check
              clean))
 
@@ -118,6 +118,11 @@ The connection layer requires the fd-fairy module; ELWL_FD_FAIRY_DIR
 (define (demo-frame)
   "Run the live frame-scheduler animation demo."
   ($ (list (format #f "FD_FAIRY_MODULE=~a ~a -Q --batch -L . -L ~a -l demo/elwl-frame-demo.el"
+                   fd-fairy-module emacs fd-fairy-dir))))
+
+(define (demo-layer-bar)
+  "Run the live full-width layer-shell bar demo against WAYLAND_DISPLAY."
+  ($ (list (format #f "FD_FAIRY_MODULE=~a ~a -Q --batch -L . -L ~a -l demo/elwl-layer-bar-demo.el"
                    fd-fairy-module emacs fd-fairy-dir))))
 
 (define (demo-input)
