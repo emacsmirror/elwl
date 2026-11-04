@@ -143,6 +143,15 @@ defaults to zero.  Return an `elwl-shm-buffer', initially free."
   (setf (elwl-shm-buffer-state buffer) 'leased)
   buffer)
 
+(defun elwl-shm-buffer-unlease (buffer)
+  "Abandon BUFFER's client lease and return it.
+Free buffers are unchanged.  Signal if BUFFER is in-flight."
+  (pcase (elwl-shm-buffer-state buffer)
+    ('leased (setf (elwl-shm-buffer-state buffer) 'free))
+    ('free nil)
+    (_ (error "Cannot unlease in-flight buffer")))
+  buffer)
+
 (defun elwl-shm-buffer-submit (buffer)
   "Mark leased BUFFER as in-flight after commit.  Return BUFFER."
   (unless (elwl-shm-buffer-leased-p buffer)

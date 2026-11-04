@@ -145,6 +145,9 @@
                     (should (elwl-shm-buffer-leased-p buffer))
                     (should-error (elwl-shm-buffer-acquire buffer))
                     (should (elwl-shm-buffer-busy-p buffer))
+                    (elwl-shm-buffer-unlease buffer)
+                    (should (elwl-shm-buffer-free-p buffer))
+                    (elwl-shm-buffer-acquire buffer)
                     (elwl-shm-buffer-fill buffer #x80ff0000)
                     (should (= (file-attribute-size
                                 (file-attributes (elwl-shm-pool-file pool)))
@@ -155,6 +158,7 @@
                     (elwl-surface-commit surface)
                     (elwl-shm-buffer-submit buffer)
                     (should (elwl-shm-buffer-in-flight-p buffer))
+                    (should-error (elwl-shm-buffer-unlease buffer))
                     (should (elwl-w3-test--dispatch-until
                              connection
                              (lambda ()
