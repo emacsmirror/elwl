@@ -36,6 +36,7 @@ GLOBALS = [
     (6, "wl_seat", 9),
     (7, "wl_output", 4),
     (8, "wl_output", 4),
+    (9, "ext_workspace_manager_v1", 1),
 ]
 
 
@@ -112,6 +113,9 @@ def main() -> int:
     seat_id = None
     output_id = None
     output_ids = set()
+    workspace_manager_id = None
+    workspace_group_ids = set()
+    workspace_ids = set()
     keyboard_ids = set()
     pointer_ids = set()
     latest_surface = None
@@ -151,9 +155,26 @@ def main() -> int:
         record("layer_configure", id=layer_id, serial=42,
                width=width, height=height)
 
+    def announce_workspace_manager(manager_id: int) -> None:
+        group_id, workspace_id = 100, 101
+        workspace_group_ids.add(group_id)
+        workspace_ids.add(workspace_id)
+        event(manager_id, 0, struct.pack("<I", group_id))
+        event(manager_id, 1, struct.pack("<I", workspace_id))
+        event(group_id, 0, struct.pack("<I", 1))
+        event(workspace_id, 0, pack_string("ws-id"))
+        event(workspace_id, 1, pack_string("ws-one"))
+        event(workspace_id, 2, pack_array([1, 2]))
+        event(workspace_id, 3, struct.pack("<I", 1))
+        event(workspace_id, 4, struct.pack("<I", 1))
+        event(group_id, 3, struct.pack("<I", workspace_id))
+        event(manager_id, 2)
+        record("workspace_manager", id=manager_id, group=group_id,
+               workspace=workspace_id)
+
     def handle(object_id: int, opcode: int, body: bytes) -> None:
         nonlocal registry_id, test_id, layer_shell_id, xdg_wm_id
-        nonlocal seat_id, output_id, latest_surface
+        nonlocal seat_id, output_id, latest_surface, workspace_manager_id
 
         if object_id == 1 and opcode == 0:  # wl_display.sync
             callback = u32(body, 0)
@@ -187,6 +208,9 @@ def main() -> int:
                 event(new_id, 1, pack_string("seat0"))
                 event(new_id, 0, struct.pack("<I", 3))
                 record("seat", id=new_id, name="seat0", capabilities=3)
+            elif interface == "ext_workspace_manager_v1":
+                workspace_manager_id = new_id
+                announce_workspace_manager(new_id)
             elif interface == "wl_output":
                 output_id = new_id
                 output_ids.add(new_id)
@@ -703,6 +727,36 @@ def main() -> int:
             # wl_output.release
             output_ids.discard(object_id)
             record("output_release", id=object_id)
+            return
+
+        if object_id == workspace_manager_id:
+            if opcode == 0:
+                record("workspace_manager_commit", id=object_id)
+            elif opcode == 1:
+                record("workspace_manager_stop", id=object_id)
+                event(object_id, 3)
+            return
+
+        if object_id in workspace_group_ids:
+            if opcode == 0:
+                name, _ = read_string(body, 0)
+                record("workspace_group_create", id=object_id, name=name)
+            elif opcode == 1:
+                record("workspace_group_destroy", id=object_id)
+            return
+
+        if object_id in workspace_ids:
+            if opcode == 0:
+                record("workspace_destroy", id=object_id)
+            elif opcode == 1:
+                record("workspace_activate", id=object_id)
+            elif opcode == 2:
+                record("workspace_deactivate", id=object_id)
+            elif opcode == 3:
+                record("workspace_assign", id=object_id,
+                       group=u32(body, 0))
+            elif opcode == 4:
+                record("workspace_remove", id=object_id)
             return
 
         # Unknown request: report an error on the display.

@@ -27,7 +27,8 @@
 ;; objects, dispatch, roundtrips, the registry, shm buffers, surface/frame
 ;; callbacks, lifecycle cleanup, wlr-layer-shell, xdg-shell/toplevel,
 ;; xdg positioners/popups, wl_seat/keyboard/pointer/output, the input
-;; translation/focus/grab policy, and a frame scheduler are implemented.
+;; translation/focus/grab policy, a frame scheduler, server-created object
+;; adoption, and the ext-workspace wrapper are implemented.
 
 ;;; Code:
 
@@ -47,6 +48,7 @@
 (require 'elwl-keyboard)
 (require 'elwl-pointer)
 (require 'elwl-seat)
+(require 'elwl-workspace)
 (require 'elwl-input-policy)
 
 (provide 'elwl)

@@ -388,6 +388,22 @@ focus, grabs, and text input are not just another protocol module.
   focus/grab routing, and opt-in injection (including append ordering and
   release suppression).
 
+** W4.5 — Server-created objects and ext-workspace (implemented)
+
+- =elwl-connection-adopt-object= inserts a server-chosen id into the object
+  table without allocating it; the client allocator skips live ids.
+- Event =new_id= arguments with an interface are adopted before listeners run;
+  ordinary =object= arguments resolve to existing objects.
+- Child versions inherit the parent object version and are clamped to the
+  interface maximum.
+- =elwl-workspace.el= binds =ext_workspace_manager_v1=, tracks groups and
+  workspaces, decodes coordinate arrays and bitfield state, and exposes
+  activate/deactivate/remove/assign plus manager commit/stop.
+- =protocols/ext-workspace-v1.xml= is vendored; the loader falls back to
+  pkg-config/XDG data directories.
+- =test/elwl-workspace-test.el= uses new_id fixture events and verifies
+  adoption, group/workspace relationships, coordinates, state, and requests.
+
 ** W5 — Packaging
 
 - GPLv3, Emacs 28.2+ floor, dependency on =fd-fairy=.

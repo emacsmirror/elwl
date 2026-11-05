@@ -14,7 +14,9 @@ W3 adds object invalidation/cleanup, buffer release and frame callbacks,
 shm pools/buffers, surface helpers, wlr-layer-shell, xdg-shell/toplevel, and
 xdg-positioner/xdg-popup.  W4 adds `wl_output`, `wl_seat`, `wl_keyboard`,
 `wl_pointer`, descriptor-backed XKB keymaps, event translation, and a
-focus/grab policy layer.
+focus/grab policy layer.  Server-created `new_id` event objects are adopted by
+the connection, and `elwl-workspace.el` wraps the staging ext-workspace
+protocol.
 
 * Layout
 
@@ -38,9 +40,11 @@ focus/grab policy layer.
 | =elwl-pointer.el= | wl_pointer enter/motion/button/axis events |
 | =elwl-xkb.el= | Small XKB keymap parser and keycode translation |
 | =elwl-input-policy.el= | Focus, grabs, event routing, optional key injection |
+| =elwl-workspace.el= | ext-workspace manager, groups, workspaces, requests |
 | =protocols/wayland.xml= | Vendored core Wayland protocol |
 | =protocols/wlr-layer-shell-unstable-v1.xml= | Vendored layer-shell protocol |
 | =protocols/xdg-shell.xml= | Vendored stable xdg-shell protocol |
+| =protocols/ext-workspace-v1.xml= | Vendored staging ext-workspace protocol |
 | =test/fixtures/test-protocol.xml= | Hermetic protocol fixture |
 | =test/fixtures/wayland-core.xml= | Core subset used by the W1 fixture |
 | =test/fixtures/fixture_wayland_server.py= | Python Wayland fixture server |
@@ -50,6 +54,7 @@ focus/grab policy layer.
 | =test/elwl-xdg-test.el= | ERT tests for xdg toplevel, positioner, and popup |
 | =test/elwl-input-test.el= | ERT tests for output, seat, keyboard, pointer, focus, and grabs |
 | =test/elwl-input-policy-test.el= | XKB translation, focus/grab, and injection tests |
+| =test/elwl-workspace-test.el= | ext-workspace event and request tests |
 | =demo/elwl-layer-shell-demo.el= | Live layer-shell configure/commit smoke test |
 | =demo/elwl-layer-bar-demo.el= | Live full-width layer-shell bar demo |
 | =demo/elwl-xdg-demo.el= | Live xdg toplevel + popup smoke test |
@@ -110,13 +115,24 @@ signaling from a timer callback.
 
 Protocol loaders search in this order:
 
-1. `ELWL_WAYLAND_XML`, `ELWL_XDG_SHELL_XML`, `ELWL_LAYER_SHELL_XML`.
+1. `ELWL_WAYLAND_XML`, `ELWL_XDG_SHELL_XML`, `ELWL_LAYER_SHELL_XML`,
+   `ELWL_EXT_WORKSPACE_XML`.
 2. `elwl-protocol-directory`, or the shipped `protocols/` directory.
 3. `pkg-config --variable=pkgdatadir` for `wayland-client`,
    `wayland-protocols`, or `wlr-protocols`.
 4. `XDG_DATA_DIRS` and standard/Guix data directories.
 
 If none match, the error lists every path tried.
+
+* Ext workspace
+
+`elwl-workspace.el` binds `ext_workspace_manager_v1` and exposes manager,
+group, and workspace wrappers.  Server-created handles are adopted by the
+connection before listeners run.  Queries include
+`elwl-workspace-manager-groups`/`-workspaces`,
+`elwl-workspace-group-workspaces`/`-outputs`, and workspace
+`name`/`id`/`state`/`coordinates`; requests include activate, deactivate,
+remove, assign, commit, and stop.
 
 * Slothbar-oriented APIs
 
@@ -198,9 +214,9 @@ Emacs redisplay.
 maak test
 #+end_src
 
-There are 43 ERT tests: 13 protocol/wire, 8 connection/registry, 11
+There are 44 ERT tests: 13 protocol/wire, 8 connection/registry, 11
 lifecycle/shm/frame-scheduling/layer-shell, 3 xdg toplevel/positioner/popup,
-5 input/output, and 3 translation/focus/grab/injection tests.  The connection, W3, and
+5 input/output, 3 translation/focus/grab/injection, and 1 ext-workspace test.  The connection, W3, and
 xdg tests use the Python fixture server and therefore need the `fd-fairy`
 module.  By default `maak` looks for it in
 `../process-send-message`; override with `ELWL_FD_FAIRY_DIR` or `FD_FAIRY_MODULE`:
