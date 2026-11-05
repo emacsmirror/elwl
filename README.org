@@ -41,10 +41,12 @@ protocol.
 | =elwl-xkb.el= | Small XKB keymap parser and keycode translation |
 | =elwl-input-policy.el= | Focus, grabs, event routing, optional key injection |
 | =elwl-workspace.el= | ext-workspace manager, groups, workspaces, requests |
+| =elwl-foreign-toplevel.el= | wlr foreign-toplevel manager and handles |
 | =protocols/wayland.xml= | Vendored core Wayland protocol |
 | =protocols/wlr-layer-shell-unstable-v1.xml= | Vendored layer-shell protocol |
 | =protocols/xdg-shell.xml= | Vendored stable xdg-shell protocol |
 | =protocols/ext-workspace-v1.xml= | Vendored staging ext-workspace protocol |
+| =protocols/wlr-foreign-toplevel-management-unstable-v1.xml= | Vendored wlr foreign-toplevel protocol |
 | =test/fixtures/test-protocol.xml= | Hermetic protocol fixture |
 | =test/fixtures/wayland-core.xml= | Core subset used by the W1 fixture |
 | =test/fixtures/fixture_wayland_server.py= | Python Wayland fixture server |
@@ -55,6 +57,7 @@ protocol.
 | =test/elwl-input-test.el= | ERT tests for output, seat, keyboard, pointer, focus, and grabs |
 | =test/elwl-input-policy-test.el= | XKB translation, focus/grab, and injection tests |
 | =test/elwl-workspace-test.el= | ext-workspace event and request tests |
+| =test/elwl-foreign-toplevel-test.el= | wlr foreign-toplevel event/request tests |
 | =demo/elwl-layer-shell-demo.el= | Live layer-shell configure/commit smoke test |
 | =demo/elwl-layer-bar-demo.el= | Live full-width layer-shell bar demo |
 | =demo/elwl-xdg-demo.el= | Live xdg toplevel + popup smoke test |
@@ -116,7 +119,7 @@ signaling from a timer callback.
 Protocol loaders search in this order:
 
 1. `ELWL_WAYLAND_XML`, `ELWL_XDG_SHELL_XML`, `ELWL_LAYER_SHELL_XML`,
-   `ELWL_EXT_WORKSPACE_XML`.
+   `ELWL_EXT_WORKSPACE_XML`, `ELWL_FOREIGN_TOPLEVEL_XML`.
 2. `elwl-protocol-directory`, or the shipped `protocols/` directory.
 3. `pkg-config --variable=pkgdatadir` for `wayland-client`,
    `wayland-protocols`, or `wlr-protocols`.
@@ -133,6 +136,14 @@ connection before listeners run.  Queries include
 `elwl-workspace-group-workspaces`/`-outputs`, and workspace
 `name`/`id`/`state`/`coordinates`; requests include activate, deactivate,
 remove, assign, commit, and stop.
+
+* Foreign toplevels
+
+`elwl-foreign-toplevel.el` binds
+`zwlr_foreign_toplevel_manager_v1`, adopts server-created handles, tracks
+titles, app-ids, outputs, state flags, parent, and close events, and batches
+changes on each handle's `done`.  It exposes manager toplevel/focused queries,
+activation/close/maximize/minimize/fullscreen requests, and manager stop.
 
 * Slothbar-oriented APIs
 
@@ -214,9 +225,10 @@ Emacs redisplay.
 maak test
 #+end_src
 
-There are 44 ERT tests: 13 protocol/wire, 8 connection/registry, 11
+There are 45 ERT tests: 13 protocol/wire, 8 connection/registry, 11
 lifecycle/shm/frame-scheduling/layer-shell, 3 xdg toplevel/positioner/popup,
-5 input/output, 3 translation/focus/grab/injection, and 1 ext-workspace test.  The connection, W3, and
+5 input/output, 3 translation/focus/grab/injection, 1 ext-workspace, and
+1 foreign-toplevel test.  The connection, W3, and
 xdg tests use the Python fixture server and therefore need the `fd-fairy`
 module.  By default `maak` looks for it in
 `../process-send-message`; override with `ELWL_FD_FAIRY_DIR` or `FD_FAIRY_MODULE`:

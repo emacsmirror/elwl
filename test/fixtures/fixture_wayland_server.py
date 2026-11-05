@@ -37,6 +37,7 @@ GLOBALS = [
     (7, "wl_output", 4),
     (8, "wl_output", 4),
     (9, "ext_workspace_manager_v1", 1),
+    (10, "zwlr_foreign_toplevel_manager_v1", 3),
 ]
 
 
@@ -116,6 +117,8 @@ def main() -> int:
     workspace_manager_id = None
     workspace_group_ids = set()
     workspace_ids = set()
+    foreign_manager_id = None
+    foreign_toplevel_ids = set()
     keyboard_ids = set()
     pointer_ids = set()
     latest_surface = None
@@ -172,9 +175,26 @@ def main() -> int:
         record("workspace_manager", id=manager_id, group=group_id,
                workspace=workspace_id)
 
+    def announce_foreign_toplevels(manager_id: int) -> None:
+        ids = (200, 201)
+        for index, toplevel_id in enumerate(ids):
+            foreign_toplevel_ids.add(toplevel_id)
+            event(manager_id, 0, struct.pack("<I", toplevel_id))
+            if index == 0:
+                event(toplevel_id, 0, pack_string("First"))
+                event(toplevel_id, 1, pack_string("app.one"))
+                event(toplevel_id, 4, pack_array([0, 2]))
+            else:
+                event(toplevel_id, 0, pack_string("Second"))
+                event(toplevel_id, 1, pack_string("app.two"))
+                event(toplevel_id, 4, pack_array([1]))
+            event(toplevel_id, 5)
+        record("foreign_manager", id=manager_id, toplevels=list(ids))
+
     def handle(object_id: int, opcode: int, body: bytes) -> None:
         nonlocal registry_id, test_id, layer_shell_id, xdg_wm_id
         nonlocal seat_id, output_id, latest_surface, workspace_manager_id
+        nonlocal foreign_manager_id
 
         if object_id == 1 and opcode == 0:  # wl_display.sync
             callback = u32(body, 0)
@@ -211,6 +231,9 @@ def main() -> int:
             elif interface == "ext_workspace_manager_v1":
                 workspace_manager_id = new_id
                 announce_workspace_manager(new_id)
+            elif interface == "zwlr_foreign_toplevel_manager_v1":
+                foreign_manager_id = new_id
+                announce_foreign_toplevels(new_id)
             elif interface == "wl_output":
                 output_id = new_id
                 output_ids.add(new_id)
@@ -335,6 +358,27 @@ def main() -> int:
                       + struct.pack("<I", version))
             record("global_added", name=name, interface=interface,
                    version=version)
+            return
+
+        if test_id is not None and object_id == test_id and opcode == 12:
+            # wl_test.foreign_focus
+            target = u32(body, 0)
+            for toplevel_id in foreign_toplevel_ids:
+                if toplevel_id != target:
+                    event(toplevel_id, 4, pack_array([]))
+                    event(toplevel_id, 5)
+            if target in foreign_toplevel_ids:
+                event(target, 4, pack_array([2]))
+                event(target, 5)
+            record("foreign_focus", target=target)
+            return
+
+        if test_id is not None and object_id == test_id and opcode == 13:
+            # wl_test.foreign_close
+            target = u32(body, 0)
+            if target in foreign_toplevel_ids:
+                event(target, 6)
+            record("foreign_close", target=target)
             return
 
         if test_id is not None and object_id == test_id and opcode == 10:
@@ -757,6 +801,15 @@ def main() -> int:
                        group=u32(body, 0))
             elif opcode == 4:
                 record("workspace_remove", id=object_id)
+            return
+
+        if object_id == foreign_manager_id and opcode == 0:
+            record("foreign_manager_stop", id=object_id)
+            event(object_id, 1)
+            return
+
+        if object_id in foreign_toplevel_ids:
+            record("foreign_request", id=object_id, opcode=opcode)
             return
 
         # Unknown request: report an error on the display.

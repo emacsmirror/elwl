@@ -229,7 +229,10 @@ When nil, use the protocols/ directory next to elwl-protocol.el."
      "wlr-protocols/unstable/wlr-layer-shell-unstable-v1.xml")
     ("ext-workspace-v1.xml"
      "wayland-protocols" "staging/ext-workspace/ext-workspace-v1.xml"
-     "wayland-protocols/staging/ext-workspace/ext-workspace-v1.xml"))
+     "wayland-protocols/staging/ext-workspace/ext-workspace-v1.xml")
+    ("wlr-foreign-toplevel-management-unstable-v1.xml"
+     "wlr-protocols" "unstable/wlr-foreign-toplevel-management-unstable-v1.xml"
+     "wlr-protocols/unstable/wlr-foreign-toplevel-management-unstable-v1.xml"))
   "Fallback pkg-config package and relative paths for protocol files.")
 
 (defun elwl-protocol--pkg-config-directory (package)
@@ -302,6 +305,12 @@ pkg-config pkgdatadir, then XDG/standard data directories."
   (elwl-protocol-load-file
    (elwl--protocol-path "ext-workspace-v1.xml"
                         "ELWL_EXT_WORKSPACE_XML")))
+
+(defun elwl-protocol-load-wlr-foreign-toplevel ()
+  "Load the wlr foreign-toplevel protocol from the shipped XML."
+  (elwl-protocol-load-file
+   (elwl--protocol-path "wlr-foreign-toplevel-management-unstable-v1.xml"
+                        "ELWL_FOREIGN_TOPLEVEL_XML")))
 
 (defun elwl-protocol-load-xdg-shell ()
   "Load the stable xdg-shell protocol from the shipped XML."

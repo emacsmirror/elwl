@@ -28,7 +28,8 @@
 ;; callbacks, lifecycle cleanup, wlr-layer-shell, xdg-shell/toplevel,
 ;; xdg positioners/popups, wl_seat/keyboard/pointer/output, the input
 ;; translation/focus/grab policy, a frame scheduler, server-created object
-;; adoption, and the ext-workspace wrapper are implemented.
+;; adoption, the ext-workspace wrapper, and wlr foreign-toplevel support are
+;; implemented.
 
 ;;; Code:
 
@@ -49,6 +50,7 @@
 (require 'elwl-pointer)
 (require 'elwl-seat)
 (require 'elwl-workspace)
+(require 'elwl-foreign-toplevel)
 (require 'elwl-input-policy)
 
 (provide 'elwl)

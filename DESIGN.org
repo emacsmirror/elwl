@@ -404,6 +404,15 @@ focus, grabs, and text input are not just another protocol module.
 - =test/elwl-workspace-test.el= uses new_id fixture events and verifies
   adoption, group/workspace relationships, coordinates, state, and requests.
 
+** W4.6 — Foreign toplevels (implemented)
+
+- =elwl-foreign-toplevel.el= binds =zwlr_foreign_toplevel_manager_v1=, adopts
+  server-created handles, tracks title/app-id/outputs/state/parent/closed, and
+  batches changes on =done=.
+- =protocols/wlr-foreign-toplevel-management-unstable-v1.xml= is vendored.
+- =test/elwl-foreign-toplevel-test.el= covers initial handles, focus switching,
+  state decoding, close, and request encoding.
+
 ** W5 — Packaging
 
 - GPLv3, Emacs 28.2+ floor, dependency on =fd-fairy=.

@@ -164,6 +164,12 @@
       <arg name="interface" type="string"/>
       <arg name="version" type="uint"/>
     </request>
+    <request name="foreign_focus">
+      <arg name="toplevel" type="object" interface="zwlr_foreign_toplevel_handle_v1"/>
+    </request>
+    <request name="foreign_close">
+      <arg name="toplevel" type="object" interface="zwlr_foreign_toplevel_handle_v1"/>
+    </request>
   </interface>
 
   <interface name="zwlr_layer_shell_v1" version="5">
