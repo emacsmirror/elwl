@@ -284,5 +284,18 @@
         (should (= (length (car packed)) 32))))))
 
 
+
+(ert-deftest elwl-protocol-pkg-config-fallback ()
+  "Load protocol XML via pkg-config when the shipped directory is empty."
+  (skip-unless (executable-find "pkg-config"))
+  (let ((elwl-protocol-directory (make-temp-file "elwl-empty-" t)))
+    (unwind-protect
+        (progn
+          (should (elwl-protocol-interface
+                   (elwl-protocol-load-wayland) 'wl-display))
+          (should (elwl-protocol-interface
+                   (elwl-protocol-load-xdg-shell) 'xdg-wm-base)))
+      (delete-directory elwl-protocol-directory t))))
+
 (provide 'elwl-protocol-test)
 ;;; elwl-protocol-test.el ends here

@@ -215,10 +215,73 @@ When nil, use the protocols/ directory next to elwl-protocol.el."
             buffer-file-name
             default-directory)))))
 
+(defvar elwl-protocol--pkg-config-cache (make-hash-table :test #'equal)
+  "Cache of pkg-config pkgdatadir lookups.")
+
+(defconst elwl-protocol--fallbacks
+  '(("wayland.xml"
+     "wayland-client" "wayland.xml" "wayland/wayland.xml")
+    ("xdg-shell.xml"
+     "wayland-protocols" "stable/xdg-shell/xdg-shell.xml"
+     "wayland-protocols/stable/xdg-shell/xdg-shell.xml")
+    ("wlr-layer-shell-unstable-v1.xml"
+     "wlr-protocols" "unstable/wlr-layer-shell-unstable-v1.xml"
+     "wlr-protocols/unstable/wlr-layer-shell-unstable-v1.xml"))
+  "Fallback pkg-config package and relative paths for protocol files.")
+
+(defun elwl-protocol--pkg-config-directory (package)
+  "Return PACKAGE's pkgdatadir, or nil."
+  (let ((cached (gethash package elwl-protocol--pkg-config-cache 'miss)))
+    (if (not (eq cached 'miss))
+        (unless (eq cached 'none) cached)
+      (let* ((output (ignore-errors
+                       (with-output-to-string
+                         (call-process "pkg-config" nil standard-output nil
+                                       "--variable=pkgdatadir" package))))
+             (dir (and output (string-trim output))))
+        (setq dir (and dir (not (string-empty-p dir))
+                       (file-directory-p dir) dir))
+        (puthash package (or dir 'none) elwl-protocol--pkg-config-cache)
+        dir))))
+
+(defun elwl-protocol--data-directories ()
+  "Return standard data directories to search for protocol XML."
+  (let ((dirs (split-string
+               (or (getenv "XDG_DATA_DIRS")
+                   "/usr/local/share:/usr/share")
+               ":" t)))
+    (dolist (profile (list (getenv "GUIX_PROFILE")
+                           (expand-file-name "~/.guix-home/profile")
+                           "/run/current-system/profile"))
+      (when profile
+        (push (expand-file-name "share" profile) dirs)))
+    (delete-dups dirs)))
+
 (defun elwl--protocol-path (filename environment)
-  "Return the path of FILENAME, or the value of ENVIRONMENT."
-  (or (and environment (getenv environment))
-      (expand-file-name filename (elwl-protocol--directory))))
+  "Return the path of FILENAME, or the value of ENVIRONMENT.
+Search the environment override, the configured/shipped directory,
+pkg-config pkgdatadir, then XDG/standard data directories."
+  (let* ((override (and environment (getenv environment)))
+         (shipped (expand-file-name filename (elwl-protocol--directory)))
+         (spec (cdr (assoc filename elwl-protocol--fallbacks)))
+         (pkg (nth 0 spec))
+         (pkg-relative (nth 1 spec))
+         (data-relative (nth 2 spec))
+         (pkg-dir (and pkg (elwl-protocol--pkg-config-directory pkg)))
+         (candidates
+          (delq nil
+                (append
+                 (when pkg-dir
+                   (list (expand-file-name pkg-relative pkg-dir)))
+                 (mapcar (lambda (dir)
+                           (expand-file-name data-relative dir))
+                         (elwl-protocol--data-directories))))))
+    (or (and override (file-readable-p override) override)
+        (and (file-readable-p shipped) shipped)
+        (cl-find-if #'file-readable-p candidates)
+        (error "Protocol XML %s not found; tried %s"
+               filename (delq nil (append (list override shipped)
+                                          candidates))))))
 
 (defun elwl-protocol-load-wayland ()
   "Load the Wayland core protocol from the shipped XML."

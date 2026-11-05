@@ -106,6 +106,18 @@ command loop:
 argument to `elwl-start`.  Transport/protocol errors stop the timer instead of
 signaling from a timer callback.
 
+* Protocol XML discovery
+
+Protocol loaders search in this order:
+
+1. `ELWL_WAYLAND_XML`, `ELWL_XDG_SHELL_XML`, `ELWL_LAYER_SHELL_XML`.
+2. `elwl-protocol-directory`, or the shipped `protocols/` directory.
+3. `pkg-config --variable=pkgdatadir` for `wayland-client`,
+   `wayland-protocols`, or `wlr-protocols`.
+4. `XDG_DATA_DIRS` and standard/Guix data directories.
+
+If none match, the error lists every path tried.
+
 * Slothbar-oriented APIs
 
 - `(elwl-shm-buffer-write BUFFER DATA &optional OFFSET)` writes a unibyte
@@ -186,7 +198,7 @@ Emacs redisplay.
 maak test
 #+end_src
 
-There are 42 ERT tests: 12 protocol/wire, 8 connection/registry, 11
+There are 43 ERT tests: 13 protocol/wire, 8 connection/registry, 11
 lifecycle/shm/frame-scheduling/layer-shell, 3 xdg toplevel/positioner/popup,
 5 input/output, and 3 translation/focus/grab/injection tests.  The connection, W3, and
 xdg tests use the Python fixture server and therefore need the `fd-fairy`
