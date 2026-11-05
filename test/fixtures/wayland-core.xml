@@ -159,6 +159,11 @@
       <arg name="width" type="uint"/>
       <arg name="height" type="uint"/>
     </request>
+    <request name="add_global">
+      <arg name="name" type="uint"/>
+      <arg name="interface" type="string"/>
+      <arg name="version" type="uint"/>
+    </request>
   </interface>
 
   <interface name="zwlr_layer_shell_v1" version="5">

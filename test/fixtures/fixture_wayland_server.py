@@ -111,6 +111,7 @@ def main() -> int:
     xdg_popups = {}
     seat_id = None
     output_id = None
+    output_ids = set()
     keyboard_ids = set()
     pointer_ids = set()
     latest_surface = None
@@ -188,6 +189,7 @@ def main() -> int:
                 record("seat", id=new_id, name="seat0", capabilities=3)
             elif interface == "wl_output":
                 output_id = new_id
+                output_ids.add(new_id)
                 event(new_id, 0,
                       struct.pack("<iiiiI", 0, 0, 600, 340, 1)
                       + pack_string("Test Make")
@@ -294,6 +296,21 @@ def main() -> int:
             event(pointer_id, 1, struct.pack("<II", serial, surface_id))
             record("test_ptr_leave", pointer=pointer_id,
                    surface=surface_id, serial=serial)
+            return
+
+        if test_id is not None and object_id == test_id and opcode == 11:
+            # wl_test.add_global
+            name = u32(body, 0)
+            interface, offset = read_string(body, 4)
+            version = u32(body, offset)
+            GLOBALS.append((name, interface, version))
+            if registry_id is not None:
+                event(registry_id, 0,
+                      struct.pack("<I", name)
+                      + pack_string(interface)
+                      + struct.pack("<I", version))
+            record("global_added", name=name, interface=interface,
+                   version=version)
             return
 
         if test_id is not None and object_id == test_id and opcode == 10:
@@ -680,6 +697,12 @@ def main() -> int:
                 state["exclusive_edge"] = u32(body, 0)
                 record("layer_exclusive_edge", id=object_id,
                        edge=state["exclusive_edge"])
+            return
+
+        if object_id in output_ids and opcode == 0:
+            # wl_output.release
+            output_ids.discard(object_id)
+            record("output_release", id=object_id)
             return
 
         # Unknown request: report an error on the display.

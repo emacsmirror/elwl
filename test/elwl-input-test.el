@@ -432,7 +432,19 @@
                                (seq-some (lambda (event) (eq (car event) 'removed))
                                          events))
                              2))
-                    (should (= (length (elwl-output-list registry)) 1))))
+                    (should (= (length (elwl-output-list registry)) 1))
+                    (setq events nil)
+                    (elwl-request test 'add-global
+                                  (list (cons 'name 9)
+                                        (cons 'interface "wl_output")
+                                        (cons 'version 4)))
+                    (should (elwl-input-test--pump
+                             connection
+                             (lambda ()
+                               (seq-some (lambda (event) (eq (car event) 'added))
+                                         events))
+                             2))
+                    (should (= (length (elwl-output-list registry)) 2))))
               (elwl-disconnect connection))))
       (delete-directory directory t))))
 
