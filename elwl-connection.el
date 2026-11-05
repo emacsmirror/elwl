@@ -95,13 +95,47 @@ or `user'."
   (gethash id (elwl-connection-objects connection)))
 
 (defun elwl-connection-allocate-id (connection)
-  "Allocate a client object id for CONNECTION."
-  (let ((free (elwl-connection-free-ids connection)))
-    (if free
-        (prog1 (car free)
-          (setf (elwl-connection-free-ids connection) (cdr free)))
-      (prog1 (elwl-connection-next-id connection)
-        (cl-incf (elwl-connection-next-id connection))))))
+  "Allocate a client object id for CONNECTION, skipping live ids."
+  (let (id)
+    (while (null id)
+      (let ((free (elwl-connection-free-ids connection)))
+        (if free
+            (progn
+              (setq id (car free))
+              (setf (elwl-connection-free-ids connection) (cdr free)))
+          (setq id (elwl-connection-next-id connection))
+          (cl-incf (elwl-connection-next-id connection))))
+      (when (gethash id (elwl-connection-objects connection))
+        (setq id nil)))
+    id))
+
+(defun elwl-connection-adopt-object (connection id interface-name &optional version)
+  "Adopt server-created ID as INTERFACE-NAME on CONNECTION.
+VERSION defaults to the interface maximum and is clamped to it.  Return the
+new object.  If ID is already the same interface, return it unchanged."
+  (unless (and (integerp id) (> id 1))
+    (error "Invalid server object id %S" id))
+  (let ((interface (elwl-connection-interface connection interface-name)))
+    (unless interface
+      (error "Unknown Wayland interface %s" interface-name))
+    (let ((existing (gethash id (elwl-connection-objects connection))))
+      (if existing
+          (progn
+            (unless (eq (elwl-object-interface existing) interface-name)
+              (error "Object id %d is already %s" id
+                     (elwl-object-interface existing)))
+            existing)
+        (let* ((version (min (or version (elwl-interface-version interface))
+                             (elwl-interface-version interface)))
+               (object (elwl-object--make
+                        :connection connection
+                        :id id
+                        :interface interface-name
+                        :version version)))
+          (puthash id object (elwl-connection-objects connection))
+          (setf (elwl-connection-free-ids connection)
+                (delq id (elwl-connection-free-ids connection)))
+          object)))))
 
 (defun elwl-connection-remove-object (connection id)
   "Remove object ID from CONNECTION and make its id reusable."
@@ -181,6 +215,25 @@ or `user'."
   (unless (elwl-connection-error connection)
     (setf (elwl-connection-error connection) error)))
 
+(defun elwl-connection--adopt-event-objects (connection parent event arguments)
+  "Adopt server-created new_id and resolve object arguments of EVENT.
+PARENT provides the inherited object version."
+  (dolist (arg (elwl-event-args event))
+    (let ((type (elwl-arg-type arg)))
+      (when (memq type '(new_id object))
+        (let ((name (elwl-arg-name arg))
+              (interface-name (elwl-arg-interface arg))
+              (value (alist-get (elwl-arg-name arg) arguments)))
+          (when (and interface-name (integerp value) (/= value 0))
+            (setf (alist-get name arguments)
+                  (if (eq type 'new_id)
+                      (elwl-connection-adopt-object
+                       connection value interface-name
+                       (elwl-object-version parent))
+                    (or (elwl-connection-object connection value)
+                        value))))))))
+  arguments)
+
 (defun elwl-connection--dispatch-message (connection message)
   "Dispatch one parsed MESSAGE on CONNECTION."
   (pcase-let ((`(,id ,opcode ,body) message))
@@ -201,6 +254,9 @@ or `user'."
                           interface event body
                           (elwl-connection-fds connection))))
               (setf (elwl-connection-fds connection) remaining-fds)
+              (setf arguments
+                    (elwl-connection--adopt-event-objects
+                     connection object event arguments))
               (cl-incf (elwl-connection-dispatched connection))
               (let ((event-name (elwl-event-name event)))
                 (cond

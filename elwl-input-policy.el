@@ -48,15 +48,19 @@
   (if (elwl-object-p surface) (elwl-object-id surface) surface))
 
 (defun elwl-input-policy--resolve-surface (policy id)
-  "Resolve Wayland surface ID through POLICY's connection."
-  (when (and id (/= id 0))
+  "Resolve Wayland surface ID or object through POLICY's connection."
+  (cond
+   ((null id) nil)
+   ((elwl-object-p id) id)
+   ((= id 0) nil)
+   (t
     (let* ((seat (elwl-input-policy-seat policy))
            (seat-object (and seat (elwl-seat-object seat)))
            (connection (and seat-object
                             (elwl-object-connection seat-object)))
            (object (and connection
                         (elwl-connection-object connection id))))
-      (or object id))))
+      (or object id)))))
 
 (defun elwl-input-policy-register-surface (policy surface handler)
   "Route events for SURFACE to HANDLER.
