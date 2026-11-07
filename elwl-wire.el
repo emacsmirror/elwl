@@ -145,9 +145,10 @@ unsupported argument types at connection time."
              (entry (if spec
                         (let ((bindat-idx 0)
                               (bindat-raw ""))
-                          (list (eval (bindat--toplevel 'length spec) t)
-                                (eval (bindat--toplevel 'pack spec) t)
-                                (eval (bindat--toplevel 'unpack spec) t)))
+                          (let ((lexical-binding t))
+                            (list (eval (bindat--toplevel 'length spec) t)
+                                  (eval (bindat--toplevel 'pack spec) t)
+                                  (eval (bindat--toplevel 'unpack spec) t))))
                       (list nil nil nil))))
         (puthash message entry elwl-wire--cache)
         entry)))
@@ -372,7 +373,8 @@ stay in the queue."
 (defun elwl-wire-encode-header (object-id opcode body-length)
   "Encode a Wayland message header for OBJECT-ID, OPCODE, and BODY-LENGTH."
   (let* ((total (+ elwl-wire-header-size body-length))
-         (pack (eval (bindat--toplevel 'pack (elwl-wire--header-spec)) t))
+         (pack (let ((lexical-binding t))
+                 (eval (bindat--toplevel 'pack (elwl-wire--header-spec)) t)))
          (bindat-idx 0)
          (bindat-raw (make-string elwl-wire-header-size 0)))
     (when (> total #xffff)
@@ -386,7 +388,8 @@ stay in the queue."
   "Decode the 8-byte Wayland header in BYTES."
   (unless (>= (length bytes) elwl-wire-header-size)
     (error "Wayland header is shorter than %d bytes" elwl-wire-header-size))
-  (let* ((unpack (eval (bindat--toplevel 'unpack (elwl-wire--header-spec)) t))
+  (let* ((unpack (let ((lexical-binding t))
+                   (eval (bindat--toplevel 'unpack (elwl-wire--header-spec)) t)))
          (bindat-idx 0)
          (bindat-raw bytes)
          (fields (funcall unpack)))

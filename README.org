@@ -225,7 +225,7 @@ Emacs redisplay.
 maak test
 #+end_src
 
-There are 45 ERT tests: 13 protocol/wire, 8 connection/registry, 11
+There are 46 ERT tests: 14 protocol/wire, 8 connection/registry, 11
 lifecycle/shm/frame-scheduling/layer-shell, 3 xdg toplevel/positioner/popup,
 5 input/output, 3 translation/focus/grab/injection, 1 ext-workspace, and
 1 foreign-toplevel test.  The connection, W3, and

@@ -297,5 +297,16 @@
                    (elwl-protocol-load-xdg-shell) 'xdg-wm-base)))
       (delete-directory elwl-protocol-directory t))))
 
+
+(ert-deftest elwl-wire-lazy-codec-lexical-binding ()
+  "Lazy codecs expand correctly when lexical-binding is dynamically nil."
+  (let ((request (elwl-interface-request elwl-test--interface 'do-int)))
+    (elwl-wire-clear-cache)
+    (let ((lexical-binding nil))
+      (should (elwl-wire--functions request))
+      (should (stringp (elwl-wire-encode-header 1 0 0)))
+      (should (elwl-wire-decode-header
+               (elwl-wire-encode-header 1 2 4))))))
+
 (provide 'elwl-protocol-test)
 ;;; elwl-protocol-test.el ends here
