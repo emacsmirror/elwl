@@ -185,8 +185,8 @@ new object.  If ID is already the same interface, return it unchanged."
                  (elwl-wire-pack-message interface
                                          (elwl-object-id object)
                                          request arguments)))
-      (unix-domain-process-send (elwl-connection-process connection)
-                                bytes fds))
+      (fd-fairy-process-send (elwl-connection-process connection)
+                             bytes fds))
     nil))
 
 (defun elwl-object-destroy (object)
@@ -208,7 +208,7 @@ new object.  If ID is already the same interface, return it unchanged."
   (and (elwl-connection-p connection)
        (not (elwl-connection-closed connection))
        (let ((process (elwl-connection-process connection)))
-         (and process (unix-domain-process-live-p process)))))
+         (and process (fd-fairy-process-live-p process)))))
 
 (defun elwl-connection--record-error (connection error)
   "Record ERROR on CONNECTION unless one is already pending."
@@ -335,7 +335,7 @@ WAYLAND_DISPLAY under XDG_RUNTIME_DIR.  Return an `elwl-connection'."
       (setf (elwl-connection-display connection) display)
       (puthash 1 display (elwl-connection-objects connection)))
     (setf (elwl-connection-process connection)
-          (make-unix-domain-process
+          (fd-fairy-process-make
            :name "elwl"
            :service socket
            :filter (lambda (process bytes fds)
@@ -404,7 +404,7 @@ INTERVAL defaults to `elwl-pump-interval'.  Return the timer.  Call
   (clrhash (elwl-connection-globals connection))
   (clrhash (elwl-connection-global-objects connection))
   (dolist (fd (elwl-connection-fds connection))
-    (ignore-errors (unix-domain-process-close-fd fd)))
+    (ignore-errors (fd-fairy-process-close-fd fd)))
   (setf (elwl-connection-fds connection) nil)
   (setf (elwl-connection-buffer connection) "")
   nil)
@@ -418,14 +418,14 @@ INTERVAL defaults to `elwl-pump-interval'.  Return the timer.  Call
       (elwl-connection-cleanup connection)
       (let ((process (elwl-connection-process connection)))
         (when process
-          (ignore-errors (unix-domain-process-close process))))
+          (ignore-errors (fd-fairy-process-close process))))
       (when was-open
         (elwl-connection--notify-disconnect connection 'user))))
   nil)
 
 (defun elwl-dispatch (connection &optional timeout)
   "Wait for output on CONNECTION and dispatch it.
-TIMEOUT is passed to `unix-domain-process-accept'.  Return non-nil if at
+TIMEOUT is passed to `fd-fairy-process-accept'.  Return non-nil if at
 least one message was dispatched.  Signal `elwl-protocol-error' or
 `elwl-transport-error' as appropriate."
   (unless (elwl-connection-p connection)
@@ -436,7 +436,7 @@ least one message was dispatched.  Signal `elwl-protocol-error' or
             (list "Wayland connection is not open")))
   (let ((before (elwl-connection-dispatched connection)))
     (condition-case err
-        (unix-domain-process-accept (elwl-connection-process connection) timeout)
+        (fd-fairy-process-accept (elwl-connection-process connection) timeout)
       (error
        (elwl-connection--sentinel connection nil "closed")
        (signal (car err) (cdr err))))

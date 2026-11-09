@@ -345,8 +345,8 @@ popup: x=0 y=0 width=120 height=60
 * Dependency on fd-fairy
 
 The connection layer `(require 'fd-fairy)` and uses the public API
-only: `make-unix-domain-process`, `unix-domain-process-send`,
-`unix-domain-process-accept`, `unix-domain-process-close`, and fd handles.
+only: `fd-fairy-process-make`, `fd-fairy-process-send`,
+`fd-fairy-process-accept`, `fd-fairy-process-close`, and fd handles.
 During development, point `load-path` at the module repository and set
 `FD_FAIRY_MODULE` to the built shared library (the `maak` test task does this).
 

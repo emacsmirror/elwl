@@ -55,16 +55,16 @@ Unknown values are returned as integers."
   "Read FD to a string and close it.
 This is used for wl_keyboard keymaps.  Returns nil if the descriptor cannot
 be read through /proc/self/fd."
-  (when (and fd (unix-domain-process-fd-p fd))
+  (when (and fd (fd-fairy-process-fd-p fd))
     (unwind-protect
-        (let* ((number (unix-domain-process-fd-number fd))
+        (let* ((number (fd-fairy-process-fd-number fd))
                (path (format "/proc/self/fd/%d" number)))
           (when (file-exists-p path)
             (with-temp-buffer
               (set-buffer-multibyte nil)
               (insert-file-contents-literally path)
               (decode-coding-string (buffer-string) 'utf-8))))
-      (ignore-errors (unix-domain-process-close-fd fd)))))
+      (ignore-errors (fd-fairy-process-close-fd fd)))))
 
 (provide 'elwl-input)
 ;;; elwl-input.el ends here

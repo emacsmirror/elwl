@@ -59,7 +59,7 @@ Return an `elwl-shm-pool'.  The temporary file is deleted by
     (error "Invalid shm pool size %S" size))
   (let* ((connection (elwl-object-connection shm))
          (file (elwl-shm--create-file size))
-         (fd (unix-domain-process-open-file file))
+         (fd (fd-fairy-process-open-file file))
          (object (elwl-object-create connection 'wl-shm-pool
                                      (elwl-object-version shm)))
          (pool nil))
@@ -77,7 +77,7 @@ Return an `elwl-shm-pool'.  The temporary file is deleted by
            (ignore-errors (delete-file file))
            (signal (car err) (cdr err))))
       (unless pool
-        (unix-domain-process-close-fd fd)))))
+        (fd-fairy-process-close-fd fd)))))
 
 (defun elwl-shm-pool-create-buffer (pool width height &optional format offset)
   "Create a wl_buffer on POOL.
@@ -205,8 +205,8 @@ are not overwritten.  Return BUFFER."
       (error "Write extends beyond shm pool"))
     (when (> (length data) 0)
       (if (and (elwl-shm-pool-fd pool)
-               (fboundp 'unix-domain-process-write-fd))
-          (unix-domain-process-write-fd (elwl-shm-pool-fd pool) data start)
+               (fboundp 'fd-fairy-process-write-fd))
+          (fd-fairy-process-write-fd (elwl-shm-pool-fd pool) data start)
         (let ((existing
                (with-temp-buffer
                  (set-buffer-multibyte nil)
@@ -263,7 +263,7 @@ The pixel bytes are written in little-endian BGRA order, matching the
     (elwl-object-destroy (elwl-shm-pool-object pool))
     (let ((fd (elwl-shm-pool-fd pool)))
       (when fd
-        (ignore-errors (unix-domain-process-close-fd fd))))
+        (ignore-errors (fd-fairy-process-close-fd fd))))
     (let ((file (elwl-shm-pool-file pool)))
       (when (and file (file-exists-p file))
         (ignore-errors (delete-file file)))))

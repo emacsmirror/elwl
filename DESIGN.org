@@ -11,9 +11,9 @@
 =elwl= owns Wayland protocol semantics.  The only module API =elwl= may use is
 the public one:
 
-- =make-unix-domain-process=, =unix-domain-process-send=,
-  =unix-domain-process-accept=, =unix-domain-process-close=,
-  =unix-domain-process-open-file=, fd handles.
+- =fd-fairy-process-make=, =fd-fairy-process-send=,
+  =fd-fairy-process-accept=, =fd-fairy-process-close=,
+  =fd-fairy-process-open-file=, fd handles.
 
 A wayland client proof of concept lives in fd-fairy under =examples/ewx/=
 and remains a reference and test vector.  It is not part of =elwl=.  This file
