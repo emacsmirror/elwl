@@ -119,11 +119,16 @@ new object.  If ID is already the same interface, return it unchanged."
     (unless interface
       (error "Unknown Wayland interface %s" interface-name))
     (let ((existing (gethash id (elwl-connection-objects connection))))
+      ;; A destroyed object may linger until delete_id.  Recover from a
+      ;; server-side id reuse instead of reporting a live collision.
+      (when (and existing (elwl-object-destroyed existing))
+        (elwl-connection-remove-object connection id)
+        (setq existing nil))
       (if existing
           (progn
             (unless (eq (elwl-object-interface existing) interface-name)
-              (error "Object id %d is already %s" id
-                     (elwl-object-interface existing)))
+              (error "Object id %d is already %s, cannot adopt %s"
+                     id (elwl-object-interface existing) interface-name))
             existing)
         (let* ((version (min (or version (elwl-interface-version interface))
                              (elwl-interface-version interface)))

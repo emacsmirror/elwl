@@ -281,5 +281,33 @@ A destructive append makes the second lookup circular."
               (elwl-disconnect connection))))
       (delete-directory directory t))))
 
+
+(ert-deftest elwl-adopt-object-id-reuse-and-collision ()
+  "Recover from destroyed ids and report live interface collisions."
+  (let* ((protocol (elwl-protocol-load-file
+                    (expand-file-name "fixtures/test-protocol.xml"
+                                      elwl-connection-test--directory)))
+         (connection (elwl-connection--make :protocols (list protocol)))
+         (destroyed (elwl-object--make
+                     :connection connection :id 42 :interface 'wl-test))
+         (live (elwl-object--make
+                :connection connection :id 43 :interface 'wl-test)))
+    (puthash 42 destroyed (elwl-connection-objects connection))
+    (puthash 43 live (elwl-connection-objects connection))
+    (elwl-object-invalidate destroyed)
+    (let ((adopted (elwl-connection-adopt-object
+                    connection 42 'wl-test-child 1)))
+      (should (= (elwl-object-id adopted) 42))
+      (should (eq (elwl-object-interface adopted) 'wl-test-child))
+      (should-not (elwl-object-destroyed adopted))
+      (should-not (memq 42 (elwl-connection-free-ids connection))))
+    (condition-case err
+        (progn
+          (elwl-connection-adopt-object connection 43 'wl-test-child 1)
+          (error "Expected a live-id collision"))
+      (error
+       (should (string-match-p "already wl-test, cannot adopt wl-test-child"
+                               (error-message-string err)))))))
+
 (provide 'elwl-connection-test)
 ;;; elwl-connection-test.el ends here
