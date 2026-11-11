@@ -528,5 +528,54 @@
               (elwl-disconnect connection))))
       (delete-directory directory t))))
 
+
+(ert-deftest elwl-surface-present-validates-scale-and-commits ()
+  "Present validates scale divisibility and submits a shm buffer."
+  (let* ((directory (make-temp-file "elwl-present-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "records.jsonl" directory)))
+    (unwind-protect
+        (elwl-w3-test--with-server socket-path result-path
+          (let ((connection (elwl-w3-test--connect socket-path)))
+            (unwind-protect
+                (let* ((registry (elwl-get-registry connection)))
+                  (elwl-roundtrip connection)
+                  (let* ((compositor (elwl-registry-bind
+                                      registry 'wl-compositor 4))
+                         (shm (elwl-registry-bind registry 'wl-shm 1))
+                         (surface (elwl-compositor-create-surface compositor))
+                         (bad-pool (elwl-shm-create-pool shm (* 6 2 4)))
+                         (bad-buffer (elwl-shm-pool-create-buffer
+                                      bad-pool 6 2)))
+                    (should-error (elwl-surface-present
+                                   surface bad-buffer :scale 4))
+                    (should (elwl-shm-buffer-free-p bad-buffer))
+                    (let* ((pool (elwl-shm-create-pool shm (* 8 4 4)))
+                           (buffer (elwl-shm-pool-create-buffer pool 8 4)))
+                      (should (eq (elwl-surface-present
+                                   surface buffer :scale 2)
+                                  surface))
+                      (should (elwl-shm-buffer-in-flight-p buffer))
+                      (should (elwl-w3-test--dispatch-until
+                               connection
+                               (lambda () (elwl-shm-buffer-free-p buffer))
+                               2))
+                      (let ((damages (elwl-w3-test--records-of-kind
+                                      result-path "surface_damage"))
+                            (scales (elwl-w3-test--records-of-kind
+                                     result-path "surface_scale"))
+                            (commits (elwl-w3-test--records-of-kind
+                                      result-path "surface_commit")))
+                        (should (= (alist-get 'width (car damages)) 4))
+                        (should (= (alist-get 'height (car damages)) 2))
+                        (should (= (alist-get 'scale (car scales)) 2))
+                        (should commits))
+                      (elwl-shm-buffer-destroy buffer)
+                      (elwl-shm-pool-destroy pool))
+                    (elwl-shm-buffer-destroy bad-buffer)
+                    (elwl-shm-pool-destroy bad-pool)))
+              (elwl-disconnect connection))))
+      (delete-directory directory t))))
+
 (provide 'elwl-w3-test)
 ;;; elwl-w3-test.el ends here

@@ -28,7 +28,7 @@ protocol.
 | =elwl-connection.el= | Transport, object table, id allocation, dispatch, roundtrip, errors |
 | =elwl-object.el= | Object identity, listeners, user data |
 | =elwl-registry.el= | wl_registry globals, global_remove, bind |
-| =elwl-surface.el= | wl_compositor/wl_surface helpers and frame callbacks |
+| =elwl-surface.el= | wl_compositor/wl_surface helpers, present, frame callbacks |
 | =elwl-frame.el= | Per-surface frame scheduler and animation clock |
 | =elwl-shm.el= | wl_shm pools, buffers, release tracking, temp-file backing |
 | =elwl-layer-shell.el= | wlr-layer-shell bind/create/configure helpers |
@@ -164,6 +164,10 @@ activation/close/maximize/minimize/fullscreen requests, and manager stop.
 - `(elwl-surface-set-buffer-scale SURFACE SCALE)` requires surface v3+.
   Buffer dimensions are logical dimensions times scale; damage remains in
   surface coordinates.
+- `(elwl-surface-present SURFACE BUFFER &key SCALE DAMAGE X Y)` applies scale
+  and attaches/damages/commits in one sequence.  For an `elwl-shm-buffer', it
+  validates divisibility by SCALE, leases a free buffer, and submits it after
+  commit.  This is the recommended path when changing scale.
 - Helper-created child objects inherit their parent object's version.
 - The layer-shell test suite covers a width-0 top/left/right bar, compositor
   supplied width, and a reconfigure/resize cycle.
@@ -225,7 +229,7 @@ Emacs redisplay.
 maak test
 #+end_src
 
-There are 46 ERT tests: 14 protocol/wire, 8 connection/registry, 11
+There are 47 ERT tests: 14 protocol/wire, 8 connection/registry, 12
 lifecycle/shm/frame-scheduling/layer-shell, 3 xdg toplevel/positioner/popup,
 5 input/output, 3 translation/focus/grab/injection, 1 ext-workspace, and
 1 foreign-toplevel test.  The connection, W3, and

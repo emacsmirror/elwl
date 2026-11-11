@@ -12,8 +12,10 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'elwl-connection)
 (require 'elwl-object)
+(require 'elwl-shm)
 
 (defun elwl-compositor-create-surface (compositor)
   "Create a wl_surface from COMPOSITOR and return it."
@@ -43,6 +45,63 @@ BUFFER may be nil to detach the current buffer."
   "Commit pending state on SURFACE."
   (elwl-request surface 'commit)
   surface)
+
+(cl-defun elwl-surface-present (surface buffer &key scale damage x y)
+  "Present BUFFER on SURFACE as one atomic state change.
+BUFFER may be a wl_buffer object or an `elwl-shm-buffer'.  When SCALE is
+non-nil it is applied before attachment and an `elwl-shm-buffer' must have
+width and height divisible by SCALE.  DAMAGE is (X Y WIDTH HEIGHT); it
+defaults to the full buffer in surface coordinates.  X and Y are the attach
+offset.  For shm buffers, the buffer is leased if free and submitted after
+commit.  Return SURFACE."
+  (unless (and (elwl-object-p surface)
+               (eq (elwl-object-interface surface) 'wl-surface))
+    (error "Expected a wl-surface object, got %S" surface))
+  (when (and scale (not (and (integerp scale) (> scale 0))))
+    (error "Invalid buffer scale %S" scale))
+  (let* ((shm-buffer (and (elwl-shm-buffer-p buffer) buffer))
+         (object (cond
+                  ((elwl-shm-buffer-p buffer)
+                   (elwl-shm-buffer-object buffer))
+                  ((elwl-object-p buffer) buffer)
+                  ((null buffer) nil)
+                  (t (error "Expected a wl-buffer or elwl-shm-buffer, got %S"
+                            buffer))))
+         (width (and shm-buffer (elwl-shm-buffer-width shm-buffer)))
+         (height (and shm-buffer (elwl-shm-buffer-height shm-buffer)))
+         (damage (or damage
+                     (when shm-buffer
+                       (list 0 0
+                             (if scale (/ width scale) width)
+                             (if scale (/ height scale) height))))))
+    (when (and scale shm-buffer
+               (or (/= 0 (% width scale))
+                   (/= 0 (% height scale))))
+      (error "Buffer %dx%d is not divisible by scale %d"
+             width height scale))
+    (when (and damage (not (and (listp damage) (= 4 (length damage)))))
+      (error "DAMAGE must be a four-element list"))
+    (when (and shm-buffer (elwl-shm-buffer-in-flight-p shm-buffer))
+      (error "Buffer is already in flight"))
+    (let ((acquired nil))
+      (when (and shm-buffer (elwl-shm-buffer-free-p shm-buffer))
+        (elwl-shm-buffer-acquire shm-buffer)
+        (setq acquired t))
+      (condition-case err
+          (progn
+            (when scale
+              (elwl-surface-set-buffer-scale surface scale))
+            (elwl-surface-attach surface object x y)
+            (when damage
+              (apply #'elwl-surface-damage surface damage))
+            (elwl-surface-commit surface)
+            (when shm-buffer
+              (elwl-shm-buffer-submit shm-buffer))
+            surface)
+        (error
+         (when acquired
+           (elwl-shm-buffer-unlease shm-buffer))
+         (signal (car err) (cdr err)))))))
 
 (defun elwl-surface-set-buffer-scale (surface scale)
   "Set SURFACE's buffer scale to SCALE.

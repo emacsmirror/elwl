@@ -333,7 +333,8 @@ focus, grabs, and text input are not just another protocol module.
 - =elwl-shm.el=: temp-file-backed pools and buffers, release tracking,
   offset-aware arbitrary pixel writes, solid fill, explicit free/leased/
   in-flight buffer state, cleanup.
-- =elwl-surface.el=: compositor/surface helpers and frame callbacks.
+- =elwl-surface.el=: compositor/surface helpers, atomic present with scale
+  validation, and frame callbacks.
 - =elwl-frame.el=: per-surface frame scheduler; one outstanding callback,
   coalesced redraw requests, compositor-clock animation, explicit stop.
 - Multi-output binding (=elwl-registry-bind-global=, =elwl-output-bind-all=,
