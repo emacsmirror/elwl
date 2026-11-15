@@ -31,7 +31,7 @@ protocol.
 | =elwl-surface.el= | wl_compositor/wl_surface helpers, present, frame callbacks |
 | =elwl-frame.el= | Per-surface frame scheduler and animation clock |
 | =elwl-shm.el= | wl_shm pools, buffers, release tracking, temp-file backing |
-| =elwl-layer-shell.el= | wlr-layer-shell bind/create/configure helpers |
+| =elwl-layer-shell.el= | wlr-layer-shell bind/create/configure/popup-parent helpers |
 | =elwl-xdg.el= | xdg_wm_base, xdg_surface, xdg_toplevel, positioner, popup helpers |
 | =elwl-input.el= | Shared input helpers, enum/array/fd decoding |
 | =elwl-output.el= | wl_output geometry/mode/scale/name/description |
@@ -170,7 +170,8 @@ activation/close/maximize/minimize/fullscreen requests, and manager stop.
   commit.  This is the recommended path when changing scale.
 - Helper-created child objects inherit their parent object's version.
 - The layer-shell test suite covers a width-0 top/left/right bar, compositor
-  supplied width, and a reconfigure/resize cycle.
+  supplied width, a reconfigure/resize cycle, and assigning a parentless
+  xdg popup to a layer surface.
 - Buffers have a lease/free API: new buffers are free,
   `(elwl-shm-acquire-buffer POOL WIDTH HEIGHT ...)` returns and marks a matching
   buffer busy, `elwl-shm-buffer-acquire` marks an existing buffer busy,
@@ -229,7 +230,7 @@ Emacs redisplay.
 maak test
 #+end_src
 
-There are 48 ERT tests: 14 protocol/wire, 9 connection/registry, 12
+There are 49 ERT tests: 14 protocol/wire, 9 connection/registry, 13
 lifecycle/shm/frame-scheduling/layer-shell, 3 xdg toplevel/positioner/popup,
 5 input/output, 3 translation/focus/grab/injection, 1 ext-workspace, and
 1 foreign-toplevel test.  The connection, W3, and

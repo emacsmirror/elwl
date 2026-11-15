@@ -577,5 +577,63 @@
               (elwl-disconnect connection))))
       (delete-directory directory t))))
 
+(ert-deftest elwl-layer-shell-popup-parent ()
+  "A parentless xdg popup can be assigned to a layer surface and configured."
+  (let* ((directory (make-temp-file "elwl-layer-popup-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "records.jsonl" directory)))
+    (unwind-protect
+        (elwl-w3-test--with-server socket-path result-path
+          (let ((connection (elwl-w3-test--connect socket-path)))
+            (unwind-protect
+                (let* ((registry (elwl-get-registry connection)))
+                  (elwl-roundtrip connection)
+                  (let* ((compositor (elwl-registry-bind
+                                      registry 'wl-compositor 4))
+                         (wm (elwl-xdg-shell-bind registry 7))
+                         (shell (elwl-layer-shell-bind registry 5))
+                         (surface (elwl-compositor-create-surface compositor))
+                         (layer (elwl-layer-shell-create
+                                 shell surface :layer 'top
+                                 :namespace "elwl-popup-test"))
+                         (configure nil))
+                    (elwl-object-add-listener
+                     layer 'configure
+                     (lambda (_object arguments)
+                       (setq configure arguments)
+                       (elwl-layer-surface-ack-configure
+                        layer (alist-get 'serial arguments))))
+                    (elwl-layer-surface-set-size layer 200 40)
+                    (elwl-layer-surface-set-anchor layer '(top left right))
+                    (elwl-surface-commit surface)
+                    (should (elwl-w3-test--dispatch-until
+                             connection (lambda () configure) 2))
+                    (let* ((positioner (elwl-xdg-create-positioner wm))
+                           (popup-surface
+                            (elwl-compositor-create-surface compositor))
+                           (popup (elwl-xdg-create-popup
+                                   wm popup-surface nil positioner)))
+                      (elwl-xdg-positioner-set-size positioner 80 30)
+                      (elwl-layer-surface-get-popup layer popup)
+                      (elwl-surface-commit popup-surface)
+                      (should (elwl-w3-test--dispatch-until
+                               connection
+                               (lambda ()
+                                 (elwl-xdg-popup-configured-p popup))
+                               2))
+                      (let ((records (elwl-w3-test--records-of-kind
+                                      result-path "layer_popup")))
+                        (should (= (length records) 1))
+                        (should (= (alist-get 'popup (car records))
+                                   (elwl-object-id
+                                    (elwl-xdg-popup-object popup)))))
+                      (elwl-xdg-popup-destroy popup)
+                      (elwl-surface-destroy popup-surface)
+                      (elwl-xdg-positioner-destroy positioner))
+                    (elwl-layer-surface-destroy layer)
+                    (elwl-surface-destroy surface)))
+              (elwl-disconnect connection))))
+      (delete-directory directory t))))
+
 (provide 'elwl-w3-test)
 ;;; elwl-w3-test.el ends here

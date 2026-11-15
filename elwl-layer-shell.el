@@ -12,6 +12,8 @@
 ;;   bind -> get_layer_surface -> set_* -> wl_surface.commit
 ;;        -> configure -> ack_configure -> attach a buffer -> commit
 ;;
+;;   xdg_surface.get_popup(parent=nil) -> layer_surface.get_popup -> commit
+;;
 ;; The protocol XML is loaded with `elwl-protocol-load-layer-shell'.
 
 ;;; Code:
@@ -20,6 +22,7 @@
 (require 'elwl-connection)
 (require 'elwl-object)
 (require 'elwl-registry)
+(require 'elwl-xdg)
 
 (defun elwl-layer-shell-bind (registry &optional version)
   "Bind zwlr_layer_shell_v1 from REGISTRY.
@@ -93,6 +96,16 @@ EDGE is one of `top', `bottom', `left', or `right'.  Requires protocol
 version 5."
   (elwl-request layer-surface 'set-exclusive-edge (list (cons 'edge edge)))
   layer-surface)
+
+(defun elwl-layer-surface-get-popup (layer-surface popup)
+  "Assign POPUP as a child of LAYER-SURFACE.
+POPUP must be an `elwl-xdg-popup' created with a nil xdg_surface parent.
+Call this before committing the popup's initial state."
+  (unless (elwl-xdg-popup-p popup)
+    (error "Expected an elwl-xdg-popup, got %S" popup))
+  (elwl-request layer-surface 'get-popup
+                (list (cons 'popup (elwl-xdg-popup-object popup))))
+  popup)
 
 (defun elwl-layer-surface-ack-configure (layer-surface serial)
   "Acknowledge the configure event SERIAL on LAYER-SURFACE."
