@@ -168,10 +168,15 @@ activation/close/maximize/minimize/fullscreen requests, and manager stop.
   and attaches/damages/commits in one sequence.  For an `elwl-shm-buffer', it
   validates divisibility by SCALE, leases a free buffer, and submits it after
   commit.  This is the recommended path when changing scale.
+- `(elwl-surface-unmap SURFACE)` attaches nil and commits.
+- `(elwl-layer-surface-ack-latest LAYER-SURFACE SERIAL)` coalesces configure
+  acknowledgements to the newest serial for the current dispatch batch.
 - Helper-created child objects inherit their parent object's version.
 - The layer-shell test suite covers a width-0 top/left/right bar, compositor
-  supplied width, a reconfigure/resize cycle, and assigning a parentless
-  xdg popup to a layer surface.
+  supplied width, a reconfigure/resize cycle, assigning a parentless xdg
+  popup to a layer surface, and unmap/remap with attach nil.  After an unmap
+  commit, wlroots resets layer-surface state. Clients must reapply size,
+  anchors, margins, and zone before remapping.
 - Buffers have a lease/free API: new buffers are free,
   `(elwl-shm-acquire-buffer POOL WIDTH HEIGHT ...)` returns and marks a matching
   buffer busy, `elwl-shm-buffer-acquire` marks an existing buffer busy,
@@ -230,7 +235,7 @@ Emacs redisplay.
 maak test
 #+end_src
 
-There are 49 ERT tests: 14 protocol/wire, 9 connection/registry, 13
+There are 51 ERT tests: 14 protocol/wire, 9 connection/registry, 15
 lifecycle/shm/frame-scheduling/layer-shell, 3 xdg toplevel/positioner/popup,
 5 input/output, 3 translation/focus/grab/injection, 1 ext-workspace, and
 1 foreign-toplevel test.  The connection, W3, and
@@ -290,6 +295,29 @@ bar configure: serial=358190 width=2560 height=30 anchors=top|left|right
 bar buffer: 2560x30, pool=307200 bytes
 buffer release observed: no (normal while mapped)
 #+end_example
+
+* Layer-surface hide/show lifecycle
+
+Layer surfaces need explicit state restoration after an unmap commit:
+
+#+begin_src emacs-lisp
+;; hide
+(elwl-surface-unmap surface)
+
+;; show, after dispatching the unmap commit
+(elwl-layer-surface-set-size layer 0 height)
+(elwl-layer-surface-set-anchor layer '(top left right))
+(elwl-layer-surface-set-margin layer 0 0 0 0)
+(elwl-layer-surface-set-exclusive-zone layer height)
+(elwl-surface-present surface buffer)
+
+;; configure listener
+(elwl-layer-surface-ack-latest layer (alist-get 'serial arguments))
+#+end_src
+
+wlroots resets layer-surface size/anchor state on an unmap commit, so reapplying
+the complete layer state before remapping is required.  `ack-latest' coalesces
+multiple configure events and acknowledges only the newest serial.
 
 * Live layer-shell smoke test
 

@@ -14,6 +14,9 @@
 ;;
 ;;   xdg_surface.get_popup(parent=nil) -> layer_surface.get_popup -> commit
 ;;
+;; Configure events can be acknowledged with `elwl-layer-surface-ack-latest',
+;; which coalesces a burst of configure events to one newest-serial ack.
+;;
 ;; The protocol XML is loaded with `elwl-protocol-load-layer-shell'.
 
 ;;; Code:
@@ -23,6 +26,41 @@
 (require 'elwl-object)
 (require 'elwl-registry)
 (require 'elwl-xdg)
+
+(defvar elwl-layer-shell--pending-acks
+  (make-hash-table :test #'eq :weakness 'key)
+  "Map layer surfaces to (SERIAL . TIMER) for coalesced acknowledgement.")
+
+(defun elwl-layer-shell--flush-ack (layer-surface)
+  "Acknowledge the newest queued serial for LAYER-SURFACE."
+  (let ((entry (gethash layer-surface elwl-layer-shell--pending-acks)))
+    (when entry
+      (remhash layer-surface elwl-layer-shell--pending-acks)
+      (unless (elwl-object-destroyed layer-surface)
+        (condition-case err
+            (elwl-layer-surface-ack-configure layer-surface (car entry))
+          (error
+           (message "Layer-surface ack error: %S" err)))))))
+
+(defun elwl-layer-surface-ack-latest (layer-surface serial)
+  "Queue the newest configure SERIAL for LAYER-SURFACE.
+Multiple calls before the next event-loop turn coalesce to one
+acknowledgement using the newest serial.  Return LAYER-SURFACE."
+  (unless (and (elwl-object-p layer-surface)
+               (eq (elwl-object-interface layer-surface)
+                   'zwlr-layer-surface-v1))
+    (error "Expected a zwlr-layer-surface-v1, got %S" layer-surface))
+  (let ((entry (gethash layer-surface elwl-layer-shell--pending-acks)))
+    (if entry
+        (setcar entry serial)
+      (puthash layer-surface
+               (cons serial
+                     (run-at-time
+                      0 nil
+                      (lambda ()
+                        (elwl-layer-shell--flush-ack layer-surface))))
+               elwl-layer-shell--pending-acks)))
+  layer-surface)
 
 (defun elwl-layer-shell-bind (registry &optional version)
   "Bind zwlr_layer_shell_v1 from REGISTRY.
@@ -113,7 +151,11 @@ Call this before committing the popup's initial state."
   layer-surface)
 
 (defun elwl-layer-surface-destroy (layer-surface)
-  "Destroy LAYER-SURFACE."
+  "Destroy LAYER-SURFACE and cancel any queued configure acknowledgement."
+  (let ((entry (gethash layer-surface elwl-layer-shell--pending-acks)))
+    (when entry
+      (cancel-timer (cdr entry))
+      (remhash layer-surface elwl-layer-shell--pending-acks)))
   (elwl-object-destroy layer-surface))
 
 (provide 'elwl-layer-shell)

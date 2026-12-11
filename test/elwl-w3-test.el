@@ -635,5 +635,89 @@
               (elwl-disconnect connection))))
       (delete-directory directory t))))
 
+
+(ert-deftest elwl-layer-shell-unmap-remap ()
+  "A layer surface can be unmapped with attach nil and remapped with a buffer."
+  (let* ((directory (make-temp-file "elwl-remap-" t))
+         (socket-path (expand-file-name "wayland" directory))
+         (result-path (expand-file-name "records.jsonl" directory)))
+    (unwind-protect
+        (elwl-w3-test--with-server socket-path result-path
+          (let ((connection (elwl-w3-test--connect socket-path)))
+            (unwind-protect
+                (let* ((registry (elwl-get-registry connection)))
+                  (elwl-roundtrip connection)
+                  (let* ((compositor (elwl-registry-bind
+                                      registry 'wl-compositor 4))
+                         (shm (elwl-registry-bind registry 'wl-shm 1))
+                         (shell (elwl-layer-shell-bind registry 5))
+                         (surface (elwl-compositor-create-surface compositor))
+                         (layer (elwl-layer-shell-create
+                                 shell surface :layer 'top
+                                 :namespace "elwl-remap"))
+                         (configure nil)
+                         (width 20) (height 10))
+                    (elwl-object-add-listener
+                     layer 'configure
+                     (lambda (_object arguments)
+                       (setq configure arguments)
+                       (elwl-layer-surface-ack-configure
+                        layer (alist-get 'serial arguments))))
+                    (elwl-layer-surface-set-size layer width height)
+                    (elwl-layer-surface-set-anchor layer '(top left))
+                    (elwl-surface-commit surface)
+                    (should (elwl-w3-test--dispatch-until
+                             connection (lambda () configure) 2))
+                    (let* ((pool (elwl-shm-create-pool
+                                  shm (* width height 4 2)))
+                           (first (elwl-shm-pool-create-buffer
+                                   pool width height nil 0))
+                           (second (elwl-shm-pool-create-buffer
+                                    pool width height nil (* width height 4))))
+                      (elwl-surface-present surface first)
+                      (should (elwl-connection-live-p connection))
+                      (elwl-surface-unmap surface)
+                      (should (elwl-connection-live-p connection))
+                      ;; wlroots resets layer-surface state on unmap commits.
+                      ;; The client must reapply size/anchors before remapping.
+                      (elwl-layer-surface-set-size layer width height)
+                      (elwl-layer-surface-set-anchor layer '(top left))
+                      (elwl-layer-surface-set-exclusive-zone layer 0)
+                      (elwl-surface-present surface second)
+                      (should (elwl-connection-live-p connection))
+                      (let ((attaches (elwl-w3-test--records-of-kind
+                                       result-path "surface_attach")))
+                        (should (seq-some (lambda (record)
+                                           (= 0 (alist-get 'buffer record)))
+                                         attaches))
+                        (should (seq-some (lambda (record)
+                                           (= (elwl-object-id
+                                               (elwl-shm-buffer-object second))
+                                              (alist-get 'buffer record)))
+                                         attaches)))
+                      (elwl-shm-buffer-destroy first)
+                      (elwl-shm-buffer-destroy second)
+                      (elwl-shm-pool-destroy pool))
+                    (elwl-layer-surface-destroy layer)
+                    (elwl-surface-destroy surface)))
+              (elwl-disconnect connection))))
+      (delete-directory directory t))))
+
+
+(ert-deftest elwl-layer-shell-ack-latest ()
+  "Configure acknowledgements coalesce to the newest serial."
+  (let ((calls nil)
+        (layer (elwl-object--make
+                :connection nil :id 1
+                :interface 'zwlr-layer-surface-v1)))
+    (cl-letf (((symbol-function 'elwl-layer-surface-ack-configure)
+               (lambda (_layer serial)
+                 (push serial calls))))
+      (elwl-layer-surface-ack-latest layer 100)
+      (elwl-layer-surface-ack-latest layer 101)
+      (elwl-layer-surface-ack-latest layer 102)
+      (accept-process-output nil 0.1)
+      (should (equal calls '(102))))))
+
 (provide 'elwl-w3-test)
 ;;; elwl-w3-test.el ends here

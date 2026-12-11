@@ -46,6 +46,13 @@ BUFFER may be nil to detach the current buffer."
   (elwl-request surface 'commit)
   surface)
 
+(defun elwl-surface-unmap (surface)
+  "Unmap SURFACE by attaching nil and committing.
+For a layer surface, reapply its layer state before remapping."
+  (elwl-surface-attach surface nil)
+  (elwl-surface-commit surface)
+  surface)
+
 (cl-defun elwl-surface-present (surface buffer &key scale damage x y)
   "Present BUFFER on SURFACE as one atomic state change.
 BUFFER may be a wl_buffer object or an `elwl-shm-buffer'.  When SCALE is
