@@ -676,13 +676,21 @@
                                     pool width height nil (* width height 4))))
                       (elwl-surface-present surface first)
                       (should (elwl-connection-live-p connection))
+                      (should (eq layer
+                                  (elwl-layer-surface-for-surface surface)))
                       (elwl-surface-unmap surface)
                       (should (elwl-connection-live-p connection))
                       ;; wlroots resets layer-surface state on unmap commits.
-                      ;; The client must reapply size/anchors before remapping.
+                      ;; The client must reapply size/anchors, request a fresh
+                      ;; configure, and then present in the configure listener.
                       (elwl-layer-surface-set-size layer width height)
                       (elwl-layer-surface-set-anchor layer '(top left))
                       (elwl-layer-surface-set-exclusive-zone layer 0)
+                      (elwl-layer-surface-request-configure layer)
+                      (elwl-w3-test--dispatch-until
+                       connection (lambda () nil) 0.2)
+                      (should (elwl-connection-live-p connection))
+                      (setq configure nil)
                       (elwl-surface-present surface second)
                       (should (elwl-connection-live-p connection))
                       (let ((attaches (elwl-w3-test--records-of-kind
@@ -718,6 +726,23 @@
       (elwl-layer-surface-ack-latest layer 102)
       (accept-process-output nil 0.1)
       (should (equal calls '(102))))))
+
+(ert-deftest elwl-layer-shell-ack-dropped-while-unmapping ()
+  "Configure acknowledgements are dropped while an unmap drains configures."
+  (let ((calls nil)
+        (layer (elwl-object--make
+                :connection nil :id 1
+                :interface 'zwlr-layer-surface-v1)))
+    (cl-letf (((symbol-function 'elwl-layer-surface-ack-configure)
+               (lambda (_layer serial)
+                 (push serial calls))))
+      (let ((elwl-layer-shell--ignore-acks t))
+        (elwl-layer-surface-ack-latest layer 100))
+      (accept-process-output nil 0.1)
+      (should-not calls)
+      (elwl-layer-surface-ack-latest layer 101)
+      (accept-process-output nil 0.1)
+      (should (equal calls '(101))))))
 
 (provide 'elwl-w3-test)
 ;;; elwl-w3-test.el ends here

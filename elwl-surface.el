@@ -41,16 +41,32 @@ BUFFER may be nil to detach the current buffer."
                       (cons 'width width) (cons 'height height)))
   surface)
 
+(defvar elwl-surface-before-commit-functions nil
+  "Abnormal hook run with each surface before it commits.
+`elwl-layer-shell' uses it to send a queued configure acknowledgement
+ahead of the commit, as the protocol requires.")
+
+(defvar elwl-surface-after-unmap-functions nil
+  "Abnormal hook run with each surface that `elwl-surface-unmap' unmapped.
+`elwl-layer-shell' uses it to drain the configure events that the
+compositor invalidated with the unmap commit.")
+
 (defun elwl-surface-commit (surface)
-  "Commit pending state on SURFACE."
+  "Commit pending state on SURFACE.
+Runs `elwl-surface-before-commit-functions' first."
+  (run-hook-with-args 'elwl-surface-before-commit-functions surface)
   (elwl-request surface 'commit)
   surface)
 
 (defun elwl-surface-unmap (surface)
   "Unmap SURFACE by attaching nil and committing.
-For a layer surface, reapply its layer state before remapping."
+A layer surface cannot be remapped until the compositor sends a fresh
+configure: reapply its size, anchors, margins and exclusive zone,
+request the configure with `elwl-layer-surface-request-configure', and
+present the frame from the configure listener."
   (elwl-surface-attach surface nil)
   (elwl-surface-commit surface)
+  (run-hook-with-args 'elwl-surface-after-unmap-functions surface)
   surface)
 
 (cl-defun elwl-surface-present (surface buffer &key scale damage x y)

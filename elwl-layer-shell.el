@@ -25,11 +25,29 @@
 (require 'elwl-connection)
 (require 'elwl-object)
 (require 'elwl-registry)
+(require 'elwl-surface)
 (require 'elwl-xdg)
 
 (defvar elwl-layer-shell--pending-acks
   (make-hash-table :test #'eq :weakness 'key)
   "Map layer surfaces to (SERIAL . TIMER) for coalesced acknowledgement.")
+
+(defvar elwl-layer-shell--layer-surfaces
+  (make-hash-table :test #'eq :weakness 'value)
+  "Map layer surfaces to the wl_surface they were created for.")
+
+(defvar elwl-layer-shell--surface-layers
+  (make-hash-table :test #'eq :weakness 'key)
+  "Map wl_surface objects to the layer surface created for them.")
+
+(defvar elwl-layer-shell--ignore-acks nil
+  "When non-nil, `elwl-layer-surface-ack-latest' drops acknowledgements.
+`elwl-surface-unmap' binds this while it drains the configure events that
+the compositor invalidated with the unmap commit.")
+
+(defun elwl-layer-surface-for-surface (surface)
+  "Return the layer surface created for wl_surface SURFACE, or nil."
+  (gethash surface elwl-layer-shell--surface-layers))
 
 (defun elwl-layer-shell--flush-ack (layer-surface)
   "Acknowledge the newest queued serial for LAYER-SURFACE."
@@ -42,25 +60,67 @@
           (error
            (message "Layer-surface ack error: %S" err)))))))
 
+(defun elwl-layer-surface-ack-flush (layer-surface)
+  "Send any queued configure acknowledgement for LAYER-SURFACE now.
+`elwl-surface-commit' calls this before every commit, so an acknowledgement
+always reaches the compositor ahead of the buffer it acknowledges."
+  (elwl-layer-shell--flush-ack layer-surface)
+  layer-surface)
+
 (defun elwl-layer-surface-ack-latest (layer-surface serial)
   "Queue the newest configure SERIAL for LAYER-SURFACE.
 Multiple calls before the next event-loop turn coalesce to one
-acknowledgement using the newest serial.  Return LAYER-SURFACE."
+acknowledgement using the newest serial.  Acknowledgements are dropped
+while `elwl-surface-unmap' drains configure events invalidated by the
+unmap commit.  Return LAYER-SURFACE."
   (unless (and (elwl-object-p layer-surface)
                (eq (elwl-object-interface layer-surface)
                    'zwlr-layer-surface-v1))
     (error "Expected a zwlr-layer-surface-v1, got %S" layer-surface))
-  (let ((entry (gethash layer-surface elwl-layer-shell--pending-acks)))
-    (if entry
-        (setcar entry serial)
-      (puthash layer-surface
-               (cons serial
-                     (run-at-time
-                      0 nil
-                      (lambda ()
-                        (elwl-layer-shell--flush-ack layer-surface))))
-               elwl-layer-shell--pending-acks)))
+  (unless (or elwl-layer-shell--ignore-acks
+              (elwl-object-destroyed layer-surface))
+    (let ((entry (gethash layer-surface elwl-layer-shell--pending-acks)))
+      (if entry
+          (setcar entry serial)
+        (puthash layer-surface
+                 (cons serial
+                       (run-at-time
+                        0 nil
+                        (lambda ()
+                          (elwl-layer-shell--flush-ack layer-surface))))
+                 elwl-layer-shell--pending-acks))))
   layer-surface)
+
+(defun elwl-layer-surface-request-configure (layer-surface)
+  "Commit LAYER-SURFACE's wl_surface with no new buffer.
+The compositor answers with a fresh configure.  Use this to remap a layer
+surface after `elwl-surface-unmap': reapply size, anchors, margins and
+exclusive zone first, then present the frame from the configure listener."
+  (let ((surface (gethash layer-surface elwl-layer-shell--layer-surfaces)))
+    (unless surface
+      (error "Not a layer surface created by elwl: %S" layer-surface))
+    (unless (elwl-object-destroyed surface)
+      (elwl-surface-commit surface))
+    layer-surface))
+
+(defun elwl-layer-shell--flush-before-commit (surface)
+  "Send a queued acknowledgement for SURFACE's layer surface, if any."
+  (when-let ((layer-surface
+              (elwl-layer-surface-for-surface surface)))
+    (elwl-layer-surface-ack-flush layer-surface)))
+
+(defun elwl-layer-shell--drain-after-unmap (surface)
+  "Drain configure events that SURFACE's unmap commit invalidated.
+The compositor destroys every configure it sent before it processed the
+unmap, so acknowledging one of them afterwards is a protocol error."
+  (when (elwl-layer-surface-for-surface surface)
+    (let ((elwl-layer-shell--ignore-acks t))
+      (elwl-roundtrip (elwl-object-connection surface)))))
+
+(add-hook 'elwl-surface-before-commit-functions
+          #'elwl-layer-shell--flush-before-commit)
+(add-hook 'elwl-surface-after-unmap-functions
+          #'elwl-layer-shell--drain-after-unmap)
 
 (defun elwl-layer-shell-bind (registry &optional version)
   "Bind zwlr_layer_shell_v1 from REGISTRY.
@@ -87,6 +147,8 @@ zwlr_layer_surface_v1 object."
                         (cons 'output output)
                         (cons 'layer layer)
                         (cons 'namespace namespace)))
+    (puthash layer-surface surface elwl-layer-shell--layer-surfaces)
+    (puthash surface layer-surface elwl-layer-shell--surface-layers)
     layer-surface))
 
 (defun elwl-layer-surface-set-size (layer-surface width height)
@@ -156,6 +218,10 @@ Call this before committing the popup's initial state."
     (when entry
       (cancel-timer (cdr entry))
       (remhash layer-surface elwl-layer-shell--pending-acks)))
+  (let ((surface (gethash layer-surface elwl-layer-shell--layer-surfaces)))
+    (when surface
+      (remhash surface elwl-layer-shell--surface-layers)
+      (remhash layer-surface elwl-layer-shell--layer-surfaces)))
   (elwl-object-destroy layer-surface))
 
 (provide 'elwl-layer-shell)

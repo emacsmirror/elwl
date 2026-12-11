@@ -168,9 +168,16 @@ activation/close/maximize/minimize/fullscreen requests, and manager stop.
   and attaches/damages/commits in one sequence.  For an `elwl-shm-buffer', it
   validates divisibility by SCALE, leases a free buffer, and submits it after
   commit.  This is the recommended path when changing scale.
-- `(elwl-surface-unmap SURFACE)` attaches nil and commits.
+- `(elwl-surface-unmap SURFACE)` attaches nil and commits.  For a layer
+  surface it also drops acknowledgements for the configures the unmap
+  invalidated.
 - `(elwl-layer-surface-ack-latest LAYER-SURFACE SERIAL)` coalesces configure
-  acknowledgements to the newest serial for the current dispatch batch.
+  acknowledgements to the newest serial for the current dispatch batch.  A
+  queued acknowledgement is flushed by the next commit.
+- `(elwl-layer-surface-request-configure LAYER-SURFACE)` commits the layer
+  surface's wl_surface with no buffer, to request a fresh configure.
+- `(elwl-layer-surface-for-surface SURFACE)` returns the layer surface created
+  for a wl_surface.
 - Helper-created child objects inherit their parent object's version.
 - The layer-shell test suite covers a width-0 top/left/right bar, compositor
   supplied width, a reconfigure/resize cycle, assigning a parentless xdg
@@ -298,26 +305,37 @@ buffer release observed: no (normal while mapped)
 
 * Layer-surface hide/show lifecycle
 
-Layer surfaces need explicit state restoration after an unmap commit:
+An unmap commit makes wlroots reset the layer surface: it destroys every
+configure it has sent, forgets the layer state, and refuses a new buffer until
+the client acknowledges a fresh configure.  Hide and show therefore take three
+steps.
 
 #+begin_src emacs-lisp
-;; hide
+;; hide: attach nil, commit, and drain the configures the unmap invalidated
 (elwl-surface-unmap surface)
 
-;; show, after dispatching the unmap commit
+;; show: reapply the complete layer state, then ask for a fresh configure
 (elwl-layer-surface-set-size layer 0 height)
 (elwl-layer-surface-set-anchor layer '(top left right))
 (elwl-layer-surface-set-margin layer 0 0 0 0)
 (elwl-layer-surface-set-exclusive-zone layer height)
-(elwl-surface-present surface buffer)
+(elwl-layer-surface-request-configure layer)
 
-;; configure listener
+;; configure listener: acknowledge, then present
 (elwl-layer-surface-ack-latest layer (alist-get 'serial arguments))
+(elwl-surface-present surface buffer)
 #+end_src
 
-wlroots resets layer-surface size/anchor state on an unmap commit, so reapplying
-the complete layer state before remapping is required.  `ack-latest' coalesces
-multiple configure events and acknowledges only the newest serial.
+`elwl-surface-unmap' sends the queued acknowledgement first, then commits, then
+roundtrips so the invalidated configures are dispatched and dropped instead of
+being acknowledged.  `ack-latest' coalesces a burst of configure events and
+acknowledges only the newest serial; `elwl-surface-commit' flushes a queued
+acknowledgement ahead of the commit it belongs to, so a buffered frame never
+reaches the compositor before the configure it answers.
+
+Presenting the buffer directly after the unmap commit is a protocol error
+(`layer_surface has never been configured'), and acknowledging a configure
+sent before the unmap is a protocol error too (`wrong configure serial').
 
 * Live layer-shell smoke test
 
