@@ -2,6 +2,8 @@
 
 ;; Copyright (C) 2026  elwl contributors
 
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;; This file is part of elwl.
 
 ;;; Commentary:
@@ -89,7 +91,7 @@ Return an `elwl-pointer'; listeners are already installed."
   (elwl-object-add-listener (elwl-pointer-object pointer) event function))
 
 (defun elwl-pointer-set-cursor (pointer serial surface hotspot-x hotspot-y)
-  "Set POINTER's cursor and hotspot for SERIAL."
+  "Set POINTER's cursor to SURFACE at HOTSPOT-X, HOTSPOT-Y for SERIAL."
   (elwl-request (elwl-pointer-object pointer) 'set-cursor
                 (list (cons 'serial serial)
                       (cons 'surface surface)

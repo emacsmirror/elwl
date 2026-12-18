@@ -2,6 +2,8 @@
 
 ;; Copyright (C) 2026  elwl contributors
 
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;; This file is part of elwl.
 
 ;;; Commentary:
@@ -63,14 +65,14 @@
       (or object id)))))
 
 (defun elwl-input-policy-register-surface (policy surface handler)
-  "Route events for SURFACE to HANDLER.
+  "Route events for SURFACE to HANDLER on POLICY.
 HANDLER is called with one event plist.  Return SURFACE."
   (puthash (elwl-input-policy--surface-key surface) handler
            (elwl-input-policy-surfaces policy))
   surface)
 
 (defun elwl-input-policy-unregister-surface (policy surface)
-  "Remove SURFACE's handler."
+  "Remove SURFACE's handler from POLICY."
   (remhash (elwl-input-policy--surface-key surface)
            (elwl-input-policy-surfaces policy))
   surface)
@@ -99,7 +101,7 @@ grab frame."
     cell))
 
 (defun elwl-input-policy--grab-target (policy kind)
-  "Return the active grab surface for KIND, or nil."
+  "Return POLICY's active grab surface for KIND, or nil."
   (let ((frame
          (cl-find-if
           (lambda (entry)
@@ -110,14 +112,14 @@ grab frame."
     (and frame (plist-get frame :surface))))
 
 (defun elwl-input-policy--target (policy kind)
-  "Return the target surface for KIND."
+  "Return POLICY's target surface for KIND."
   (or (elwl-input-policy--grab-target policy kind)
       (if (eq kind 'keyboard)
           (elwl-input-policy-keyboard-focus policy)
         (elwl-input-policy-pointer-focus policy))))
 
 (defun elwl-input-policy--handler (policy kind target)
-  "Return the handler for TARGET and KIND."
+  "Return POLICY's handler for TARGET and KIND."
   (or (gethash (elwl-input-policy--surface-key target)
                (elwl-input-policy-surfaces policy))
       (if (eq kind 'keyboard)
@@ -132,7 +134,7 @@ grab frame."
   event)
 
 (defun elwl-input-policy--dispatch-event (policy kind event)
-  "Add the current target to EVENT and dispatch it."
+  "Add POLICY's current target for KIND to EVENT and dispatch it."
   (let* ((target (elwl-input-policy--target policy kind))
          (event (plist-put (copy-sequence event) :target target)))
     (elwl-input-policy--dispatch policy kind target event)))
@@ -173,7 +175,7 @@ of already queued events."
         (elwl-input-inject-key sequence)))))
 
 (defun elwl-input-policy--handle-key (policy arguments)
-  "Translate and dispatch a wl_keyboard key event ARGUMENTS."
+  "Translate and dispatch a wl_keyboard key event ARGUMENTS on POLICY."
   (let* ((keyboard (elwl-input-policy-keyboard policy))
          (target (elwl-input-policy--target policy 'keyboard))
          (translated (elwl-keyboard-translate-key keyboard arguments))
@@ -189,7 +191,7 @@ of already queued events."
     (elwl-input-policy--dispatch policy 'keyboard target event)))
 
 (defun elwl-input-policy--handle-pointer (policy event-name arguments)
-  "Dispatch a pointer EVENT-NAME with ARGUMENTS."
+  "Dispatch a pointer EVENT-NAME with ARGUMENTS on POLICY."
   (let* ((target (elwl-input-policy--target policy 'pointer))
          (event (list :type 'pointer
                       :event event-name
@@ -198,27 +200,27 @@ of already queued events."
     (elwl-input-policy--dispatch policy 'pointer target event)))
 
 (defun elwl-input-policy--keyboard-enter (policy arguments)
-  "Update keyboard focus from ARGUMENTS."
+  "Update POLICY's keyboard focus from ARGUMENTS."
   (setf (elwl-input-policy-keyboard-focus policy)
         (elwl-input-policy--resolve-surface
          policy (alist-get 'surface arguments))))
 
 (defun elwl-input-policy--keyboard-leave (policy arguments)
-  "Clear keyboard focus if ARGUMENTS leaves the current surface."
+  "Clear POLICY's keyboard focus if ARGUMENTS leaves the current surface."
   (let ((surface (elwl-input-policy--resolve-surface
                   policy (alist-get 'surface arguments))))
     (when (equal surface (elwl-input-policy-keyboard-focus policy))
       (setf (elwl-input-policy-keyboard-focus policy) nil))))
 
 (defun elwl-input-policy--pointer-enter (policy arguments)
-  "Update pointer focus and dispatch an enter event."
+  "Update POLICY's pointer focus from ARGUMENTS and dispatch an enter event."
   (setf (elwl-input-policy-pointer-focus policy)
         (elwl-input-policy--resolve-surface
          policy (alist-get 'surface arguments)))
   (elwl-input-policy--handle-pointer policy 'enter arguments))
 
 (defun elwl-input-policy--pointer-leave (policy arguments)
-  "Dispatch a leave event and clear pointer focus."
+  "Dispatch a leave event for ARGUMENTS and clear POLICY's pointer focus."
   (elwl-input-policy--handle-pointer policy 'leave arguments)
   (let ((surface (elwl-input-policy--resolve-surface
                   policy (alist-get 'surface arguments))))

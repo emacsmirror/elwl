@@ -2,6 +2,8 @@
 
 ;; Copyright (C) 2026  elwl contributors
 
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;; This file is part of elwl.
 
 ;;; Commentary:
@@ -64,7 +66,7 @@ be read through /proc/self/fd."
               (set-buffer-multibyte nil)
               (insert-file-contents-literally path)
               (decode-coding-string (buffer-string) 'utf-8))))
-      (ignore-errors (fd-fairy-process-close-fd fd)))))
+      (fd-fairy-process-close-fd fd))))
 
 (provide 'elwl-input)
 ;;; elwl-input.el ends here

@@ -2,6 +2,8 @@
 
 ;; Copyright (C) 2026  elwl contributors
 
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;; This file is part of elwl.
 
 ;;; Commentary:
@@ -105,8 +107,8 @@ exclusive zone first, then present the frame from the configure listener."
 
 (defun elwl-layer-shell--flush-before-commit (surface)
   "Send a queued acknowledgement for SURFACE's layer surface, if any."
-  (when-let ((layer-surface
-              (elwl-layer-surface-for-surface surface)))
+  (when-let* ((layer-surface
+               (elwl-layer-surface-for-surface surface)))
     (elwl-layer-surface-ack-flush layer-surface)))
 
 (defun elwl-layer-shell--drain-after-unmap (surface)
@@ -117,14 +119,22 @@ unmap, so acknowledging one of them afterwards is a protocol error."
     (let ((elwl-layer-shell--ignore-acks t))
       (elwl-roundtrip (elwl-object-connection surface)))))
 
-(add-hook 'elwl-surface-before-commit-functions
-          #'elwl-layer-shell--flush-before-commit)
-(add-hook 'elwl-surface-after-unmap-functions
-          #'elwl-layer-shell--drain-after-unmap)
+(defvar elwl-layer-shell--hooks-installed nil
+  "Non-nil once the surface lifecycle hooks have been installed.")
+
+(defun elwl-layer-shell--install-hooks ()
+  "Install the surface lifecycle hooks used by layer surfaces."
+  (unless elwl-layer-shell--hooks-installed
+    (add-hook 'elwl-surface-before-commit-functions
+              #'elwl-layer-shell--flush-before-commit)
+    (add-hook 'elwl-surface-after-unmap-functions
+              #'elwl-layer-shell--drain-after-unmap)
+    (setq elwl-layer-shell--hooks-installed t)))
 
 (defun elwl-layer-shell-bind (registry &optional version)
   "Bind zwlr_layer_shell_v1 from REGISTRY.
 VERSION defaults to the advertised version.  Return the layer-shell object."
+  (elwl-layer-shell--install-hooks)
   (elwl-registry-bind registry 'zwlr-layer-shell-v1 version))
 
 (cl-defun elwl-layer-shell-create (layer-shell surface &key output
@@ -134,6 +144,7 @@ VERSION defaults to the advertised version.  Return the layer-shell object."
 OUTPUT may be nil.  LAYER is one of `background', `bottom', `top', or
 `overlay'.  NAMESPACE is the layer namespace string.  Return the new
 zwlr_layer_surface_v1 object."
+  (elwl-layer-shell--install-hooks)
   (unless (and (elwl-object-p surface)
                (eq (elwl-object-interface surface) 'wl-surface))
     (error "Expected a wl_surface object, got %S" surface))

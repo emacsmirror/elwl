@@ -2,6 +2,8 @@
 
 ;; Copyright (C) 2026  elwl contributors
 
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;; This file is part of elwl.
 
 ;;; Commentary:
@@ -74,7 +76,7 @@ Return an `elwl-shm-pool'.  The temporary file is deleted by
                           :object object :file file :size size :fd fd))
               pool)
           (error
-           (ignore-errors (delete-file file))
+           (ignore-error file-error (delete-file file))
            (signal (car err) (cdr err))))
       (unless pool
         (fd-fairy-process-close-fd fd)))))
@@ -133,7 +135,8 @@ defaults to zero.  Return an `elwl-shm-buffer', initially free."
   (eq (elwl-shm-buffer-state buffer) 'in-flight))
 
 (defun elwl-shm-buffer-release-p (buffer)
-  "Alias for `elwl-shm-buffer-free-p'."
+  "Alias for `elwl-shm-buffer-free-p'.
+Return non-nil when BUFFER is free."
   (elwl-shm-buffer-free-p buffer))
 
 (defun elwl-shm-buffer-acquire (buffer)
@@ -161,8 +164,9 @@ Free buffers are unchanged.  Signal if BUFFER is in-flight."
 
 (defun elwl-shm-acquire-buffer (pool width height &optional format offset)
   "Return a free matching buffer from POOL, creating one if needed.
-The returned buffer is marked leased.  FORMAT defaults to `argb8888'; OFFSET
-defaults to zero."
+The returned buffer is marked leased.  WIDTH x HEIGHT is the dimensions
+to create or MATCH.  FORMAT defaults to `argb8888'; OFFSET defaults to
+zero."
   (let* ((format (or format 'argb8888))
          (offset (or offset 0))
          (buffer (cl-find-if
@@ -243,7 +247,8 @@ The pixel bytes are written in little-endian BGRA order, matching the
   (not (elwl-shm-buffer-free-p buffer)))
 
 (defun elwl-shm-buffer-busy (buffer)
-  "Compatibility alias for `elwl-shm-buffer-busy-p'."
+  "Compatibility alias for `elwl-shm-buffer-busy-p'.
+Return non-nil unless BUFFER is free."
   (elwl-shm-buffer-busy-p buffer))
 
 (defun elwl-shm-buffer-destroy (buffer)
@@ -263,10 +268,10 @@ The pixel bytes are written in little-endian BGRA order, matching the
     (elwl-object-destroy (elwl-shm-pool-object pool))
     (let ((fd (elwl-shm-pool-fd pool)))
       (when fd
-        (ignore-errors (fd-fairy-process-close-fd fd))))
+        (fd-fairy-process-close-fd fd)))
     (let ((file (elwl-shm-pool-file pool)))
-      (when (and file (file-exists-p file))
-        (ignore-errors (delete-file file)))))
+      (when file
+        (ignore-error file-error (delete-file file)))))
   nil)
 
 (provide 'elwl-shm)

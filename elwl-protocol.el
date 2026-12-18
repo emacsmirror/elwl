@@ -2,6 +2,8 @@
 
 ;; Copyright (C) 2026  elwl contributors
 
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;; This file is part of elwl.
 
 ;; elwl is free software: you can redistribute it and/or modify it under the
@@ -240,7 +242,7 @@ When nil, use the protocols/ directory next to elwl-protocol.el."
   (let ((cached (gethash package elwl-protocol--pkg-config-cache 'miss)))
     (if (not (eq cached 'miss))
         (unless (eq cached 'none) cached)
-      (let* ((output (ignore-errors
+      (let* ((output (when (executable-find "pkg-config")
                        (with-output-to-string
                          (call-process "pkg-config" nil standard-output nil
                                        "--variable=pkgdatadir" package))))

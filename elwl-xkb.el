@@ -2,6 +2,8 @@
 
 ;; Copyright (C) 2026  elwl contributors
 
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;; This file is part of elwl.
 
 ;;; Commentary:
@@ -225,12 +227,13 @@ MODIFIERS is the keyboard modifier plist.  Return a plist with :keysym,
                             modifier-names ""))
          (sequence (cond
                     ((and char prefix)
-                     (ignore-errors (kbd (concat prefix
-                                                 (char-to-string char)))))
+                     (ignore-error error
+                       (kbd (concat prefix
+                                    (char-to-string char)))))
                     (char
-                     (ignore-errors (kbd (char-to-string char))))
+                     (ignore-error error (kbd (char-to-string char))))
                     (key
-                     (ignore-errors (kbd (concat prefix "<" key ">"))))
+                     (ignore-error error (kbd (concat prefix "<" key ">"))))
                     (t nil))))
     (list :keycode keycode
           :keysym keysym
@@ -239,7 +242,10 @@ MODIFIERS is the keyboard modifier plist.  Return a plist with :keysym,
           :key-sequence sequence)))
 
 (defun elwl-xkb-translate-key (xkb keycode modifiers)
-  "Compatibility alias for `elwl-xkb-translate'."
+  "Compatibility alias for `elwl-xkb-translate'.
+Translate KEYCODE and MODIFIERS with XKB.
+MODIFIERS is the keyboard modifier plist.  Return a plist with :keysym,
+:char, :key-sequence, and :modifiers."
   (elwl-xkb-translate xkb keycode modifiers))
 
 (provide 'elwl-xkb)

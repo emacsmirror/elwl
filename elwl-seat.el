@@ -2,6 +2,8 @@
 
 ;; Copyright (C) 2026  elwl contributors
 
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;; This file is part of elwl.
 
 ;;; Commentary:
@@ -30,7 +32,7 @@
   (touch nil))
 
 (defun elwl-seat-bind (registry &optional version)
-  "Bind wl_seat from REGISTRY and return an `elwl-seat'."
+  "Bind wl_seat from REGISTRY and return an `elwl-seat' with optional VERSION."
   (let* ((object (elwl-registry-bind registry 'wl-seat version))
          (seat (elwl-seat--make :object object)))
     (elwl-object-add-listener

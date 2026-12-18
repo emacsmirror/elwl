@@ -2,6 +2,8 @@
 
 ;; Copyright (C) 2026  elwl contributors
 
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;; This file is part of elwl.
 
 ;;; Commentary:
@@ -50,7 +52,7 @@ Return an `elwl-keyboard'; listeners are already installed."
                (when (and text
                           (eq (elwl-keyboard-keymap-format keyboard)
                               'xkb-v1))
-                 (ignore-errors (elwl-xkb-parse text)))))))
+                 (elwl-xkb-parse text))))))
     (elwl-object-add-listener
      object 'enter
      (lambda (_object arguments)

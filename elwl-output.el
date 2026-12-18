@@ -2,6 +2,8 @@
 
 ;; Copyright (C) 2026  elwl contributors
 
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;; This file is part of elwl.
 
 ;;; Commentary:
@@ -73,16 +75,19 @@
     output))
 
 (defun elwl-output-bind (registry &optional version)
-  "Bind the first wl_output from REGISTRY and return an `elwl-output'."
+  "Bind the first wl_output from REGISTRY and return an `elwl-output'.
+Optional VERSION is the wl_output version to bind."
   (elwl-output--wrap (elwl-registry-bind registry 'wl-output version)))
 
 (defun elwl-output-bind-global (registry global &optional version)
-  "Bind a specific wl_output GLOBAL from REGISTRY."
+  "Bind a specific wl_output GLOBAL from REGISTRY.
+Optional VERSION is the wl_output version to bind."
   (elwl-output--wrap
    (elwl-registry-bind-global registry global version)))
 
 (defun elwl-output-bind-all (registry &optional version)
-  "Bind all wl_output globals on REGISTRY and return their wrappers."
+  "Bind all wl_output globals on REGISTRY and return their wrappers.
+Optional VERSION is the wl_output version to bind."
   (mapcar (lambda (global)
             (elwl-output-bind-global registry global version))
           (elwl-registry-find-all registry 'wl-output)))
@@ -93,7 +98,7 @@
     (mapcar #'cdr (gethash registry (elwl-connection-outputs connection)))))
 
 (defun elwl-output-sync (registry &optional callback)
-  "Bind new wl_output globals and release removed ones.
+  "Bind new wl_output globals for REGISTRY and release removed ones.
 CALLBACK, when non-nil, is called as (CALLBACK ACTION OUTPUT), where ACTION is
 `added' or `removed'.  Existing wrappers are reused.  Return the current list."
   (let* ((connection (elwl-object-connection registry))
@@ -118,18 +123,20 @@ CALLBACK, when non-nil, is called as (CALLBACK ACTION OUTPUT), where ACTION is
     (mapcar #'cdr current)))
 
 (defun elwl-output--watch-sync (registry callback)
-  "Sync outputs after the registry's own listener has updated globals."
+  "Sync outputs for REGISTRY after its listener has updated globals.
+CALLBACK is passed to `elwl-output-sync'."
   (run-at-time
    0 nil
    (lambda ()
      (when (elwl-connection-live-p (elwl-object-connection registry))
-       (ignore-errors (elwl-output-sync registry callback))))))
+       (elwl-output-sync registry callback)))))
 
 (defun elwl-output-watch (registry &optional callback)
-  "Synchronize outputs on registry global/global-remove events.
-Call once per REGISTRY; calls `elwl-output-sync' immediately.  Event-driven
-syncs are deferred to the next timer tick so the registry updates its globals
-table first.  Initial `added' callbacks run before wl_output.name/done events."
+  "Synchronize outputs on REGISTRY for global/global-remove events.
+Call once per REGISTRY; CALLBACK is passed to `elwl-output-sync', which is
+called immediately and then on later events.  Event-driven syncs are deferred
+to the next timer tick so the registry updates its globals table first.
+Initial `added' callbacks run before wl_output.name/done events."
   (elwl-object-add-listener
    registry 'global
    (lambda (_object _arguments)

@@ -6,7 +6,7 @@
 ;; Maintainer: Agnes Li <agnes.li@mf.me>
 ;; URL: https://git.gay/agnes-li/elwl
 ;; Version: 0.1.0
-;; Package-Requires: ((emacs "28.2"))
+;; Package-Requires: ((emacs "28.2") (fd-fairy "0.1.0"))
 ;; Keywords: comm, tools
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 

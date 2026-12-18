@@ -2,6 +2,8 @@
 
 ;; Copyright (C) 2026  elwl contributors
 
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;; This file is part of elwl.
 
 ;;; Commentary:
@@ -222,7 +224,8 @@ new object.  If ID is already the same interface, return it unchanged."
 
 (defun elwl-connection--adopt-event-objects (connection parent event arguments)
   "Adopt server-created new_id and resolve object arguments of EVENT.
-PARENT provides the inherited object version."
+PARENT provides the inherited object version.  CONNECTION is used to adopt
+the new objects.  Modify and return ARGUMENTS."
   (dolist (arg (elwl-event-args event))
     (let ((type (elwl-arg-type arg)))
       (when (memq type '(new_id object))
@@ -354,7 +357,7 @@ WAYLAND_DISPLAY under XDG_RUNTIME_DIR.  Return an `elwl-connection'."
   (when (elwl-connection-p connection)
     (let ((timer (elwl-connection-pump-timer connection)))
       (when timer
-        (ignore-errors (cancel-timer timer))))
+        (cancel-timer timer)))
     (setf (elwl-connection-pump-timer connection) nil))
   nil)
 
@@ -409,7 +412,7 @@ INTERVAL defaults to `elwl-pump-interval'.  Return the timer.  Call
   (clrhash (elwl-connection-globals connection))
   (clrhash (elwl-connection-global-objects connection))
   (dolist (fd (elwl-connection-fds connection))
-    (ignore-errors (fd-fairy-process-close-fd fd)))
+    (fd-fairy-process-close-fd fd))
   (setf (elwl-connection-fds connection) nil)
   (setf (elwl-connection-buffer connection) "")
   nil)
@@ -423,7 +426,7 @@ INTERVAL defaults to `elwl-pump-interval'.  Return the timer.  Call
       (elwl-connection-cleanup connection)
       (let ((process (elwl-connection-process connection)))
         (when process
-          (ignore-errors (fd-fairy-process-close process))))
+          (fd-fairy-process-close process)))
       (when was-open
         (elwl-connection--notify-disconnect connection 'user))))
   nil)

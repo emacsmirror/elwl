@@ -7,7 +7,7 @@
              test-protocol test-connection test-w3
              test-xdg test-input test-policy test-workspace test-foreign-toplevel
              demo-xdg demo-layer-shell demo-layer-bar demo-input demo-frame
-             checkdoc package-lint check
+             checkdoc melpazoid package-lint check
              clean))
 
 (define emacs (or (getenv "EMACS") "emacs"))
@@ -157,6 +157,49 @@ The connection layer requires the fd-fairy module; ELWL_FD_FAIRY_DIR
   "Run checkdoc over the package sources."
   ($ (list (format #f "~a -Q --batch -L . -l scripts/checkdoc.el ~a"
                    emacs source-args))))
+
+(define (gnu-patch-already-applied? dir patch-file)
+  "Return #t if PATCH-FILE has already been applied via GNU patch."
+  (zero? (status:exit-val
+          (system* "patch" "-p1" "-d" dir "--reverse"
+                   "--dry-run" "--silent" "-i" patch-file))))
+
+(define (apply-patch dir patch-file)
+  "Apply PATCH-FILE idempotently in DIR using GNU patch."
+  (if (gnu-patch-already-applied? dir patch-file)
+      (log-info "Patch already applied; skipping.")
+      (run (list "patch" "-p1" "-d" dir "-i" patch-file))))
+
+(define melpazoid-recipe
+  "(elwl :fetcher git :url \"https://git.gay/agnes-li/elwl.git\")")
+
+(define (melpazoid)
+  "Run melpazoid against the elwl MELPA recipe from this checkout.
+Requires a melpazoid checkout at ../melpazoid (override with MELPAZOID_DIR)
+and a working Docker daemon.  The container build can fail transiently.
+Set MELPAZOID_RECIPE to override the recipe, and WARN_IS_ERROR=true to make
+warnings fail the run."
+  (let* ((dir (or (getenv "MELPAZOID_DIR") "../melpazoid"))
+         (recipe (or (getenv "MELPAZOID_RECIPE") melpazoid-recipe))
+         (local-repo (or (getenv "LOCAL_REPO") (getcwd)))
+         (exist-ok (or (getenv "EXIST_OK") "true"))
+         (warn-is-error (or (getenv "WARN_IS_ERROR") "false"))
+         (melpazoid-patch "./patches/melpazoid-local-deps.patch")
+         (local-deps-dir (string-append dir "/local-deps")))
+    (unless (file-exists? (string-append dir "/melpazoid/melpazoid.py"))
+      (error "melpazoid checkout not found at ~a; set MELPAZOID_DIR" dir))
+    (when (file-exists? melpazoid-patch)
+      (apply-patch "../melpazoid" (string-append "../elwl/" melpazoid-patch)))
+    (mkdir-p local-deps-dir)
+    (copy-file (string-append fd-fairy-dir "/fd-fairy.el")
+               (string-append local-deps-dir "/fd-fairy.el"))
+    (with-env-vars `(("RECIPE" . ,recipe)
+                     ("LOCAL_REPO" . ,local-repo)
+                     ("EXIST_OK" . ,exist-ok)
+                     ("MELPAZOID_LOCAL_DEPS" . "/workspace/local-deps/fd-fairy.el")
+                     ("WARN_IS_ERROR" . ,warn-is-error))
+      (lambda ()
+        ($ (list (format #f "make -C ~a" (shell-quote dir))))))))
 
 (define (package-lint)
   "Run package-lint over the package sources."

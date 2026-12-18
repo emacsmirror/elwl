@@ -1,0 +1,36 @@
+diff --git a/docker/Dockerfile b/docker/Dockerfile
+index aad0d17..85efe61 100644
+--- a/docker/Dockerfile
++++ b/docker/Dockerfile
+@@ -37,6 +37,7 @@ RUN useradd emacser -d $WORKSPACE \
+         && chown -R emacser $WORKSPACE
+ USER emacser:emacser
+ 
++COPY --chown=emacser:emacser local-deps $WORKSPACE/local-deps
+ COPY _requirements.el $WORKSPACE
+ RUN emacs --script $WORKSPACE/_requirements.el
+ 
+diff --git a/melpazoid/melpazoid.py b/melpazoid/melpazoid.py
+index a8445e6..1ba63e4 100644
+--- a/melpazoid/melpazoid.py
++++ b/melpazoid/melpazoid.py
+@@ -907,6 +907,11 @@ def _write_requirements(name: str, files: list[Path]) -> None:
+         Path('_requirements.el').open('w', encoding='utf-8') as requirements_el,
+         Path('_native_deps').open('w', encoding='utf-8') as native_deps,
+     ):
++        local_deps = os.environ.get('MELPAZOID_LOCAL_DEPS')
++        (_MELPAZOID_ROOT / 'local-deps').mkdir(exist_ok=True)
++        local_deps_install = (
++            f'(package-install-file "{local_deps}")\n' if local_deps else ''
++        )
+         requirements_el.write(
+             f";; {time.strftime('%Y-%m-%d')} ; helps to invalidate old build cache\n\n"
+             + ";; NOTE: emacs --script <file.el> will set `load-file-name' to <file.el>\n"
+@@ -916,6 +921,7 @@ def _write_requirements(name: str, files: list[Path]) -> None:
+             + "(require 'package)\n"
+             + "(package-initialize)\n"
+             + """(add-to-list 'package-archives '("melpa" . "http://melpa.org/packages/"))\n"""
++            + local_deps_install
+             + "(package-refresh-contents)\n"
+             + "(setq package-install-upgrade-built-in t)\n"
+             + "(package-install 'pkg-info)\n"
